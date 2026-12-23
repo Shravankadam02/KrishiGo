@@ -47,10 +47,13 @@ const useAuthStore = create(
         }
       },
 
-      adminLogin: async (phone, password) => {
+      adminLogin: async (identifier, password) => {
         set({ isLoading: true, error: null })
         try {
-          const { data } = await api.post('/api/auth/admin-login', { phone, password })
+          const payload = identifier.includes('@')
+            ? { email: identifier.trim(), password }
+            : { phone: identifier.trim(), password }
+          const { data } = await api.post('/api/auth/admin-login', payload)
           localStorage.setItem('token', data.token)
           set({
             user: data.user,
@@ -84,7 +87,7 @@ const useAuthStore = create(
           const { data } = await api.get('/api/auth/me')
           set({ user: data.user, isAuthenticated: true })
           return data.user
-        } catch (error) {
+        } catch {
           set({ user: null, token: null, isAuthenticated: false })
           localStorage.removeItem('token')
           return null

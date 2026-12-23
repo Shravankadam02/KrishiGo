@@ -12,6 +12,18 @@ const userSchema = new mongoose.Schema({
     unique: true,
     match: /^[6-9]\d{9}$/
   },
+  email: {
+    type: String,
+    trim: true,
+    lowercase: true,
+    unique: true,
+    sparse: true,
+    match: /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+  },
+  passwordHash: {
+    type: String,
+    select: false
+  },
   role: {
     type: String,
     enum: ['farmer', 'owner', 'admin'],

@@ -25,8 +25,13 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     if (error.response?.status === 401) {
-      localStorage.removeItem('token')
-      window.location.href = '/login'
+      const path = window.location.pathname
+      const isAuthPage = ['/login', '/verify-otp', '/admin-login'].includes(path)
+      if (!isAuthPage) {
+        localStorage.removeItem('token')
+        localStorage.removeItem('krishigo-auth')
+        window.location.href = '/login'
+      }
     }
     return Promise.reject(error)
   }

@@ -1,8 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { HiArrowLeft, HiPlus } from 'react-icons/hi'
-import { MdCheck, MdSchedule, MdClose, MdWarning } from 'react-icons/md'
+import { MdCheck, MdSchedule, MdClose, MdWarning, MdEdit, MdPowerSettingsNew } from 'react-icons/md'
 import { FaTractor } from 'react-icons/fa'
 import OwnerLayout from '../../components/layout/OwnerLayout'
 import useAuthStore from '../../store/authStore'
@@ -22,20 +22,82 @@ export default function OwnerListings() {
   const lang = localStorage.getItem('language') || 'en'
   const [listings, setListings] = useState([])
   const [loading, setLoading] = useState(true)
+  const [editingEq, setEditingEq] = useState(null)
+  const [editForm, setEditForm] = useState({ pricePerAcre: '', serviceRadius: '10', village: '', taluka: '' })
+  const [saving, setSaving] = useState(false)
+  const [feedback, setFeedback] = useState(null)
+
+  const fetchListings = useCallback(async () => {
+    try {
+      const { data } = await api.get('/api/equipment/owner/mine')
+      setListings(data.equipment || [])
+    } catch (err) {
+      console.error(err)
+    } finally {
+      setLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
-    const fetch = async () => {
-      try {
-        const { data } = await api.get('/api/equipment/owner/mine')
-        setListings(data.equipment || [])
-      } catch (err) {
-        console.error(err)
-      } finally {
-        setLoading(false)
-      }
-    }
-    fetch()
+    let active = true
+    api.get('/api/equipment/owner/mine')
+      .then(({ data }) => {
+        if (active) setListings(data.equipment || [])
+      })
+      .catch(err => console.error(err))
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
   }, [])
+
+  const openEdit = (eq) => {
+    setEditingEq(eq)
+    setEditForm({
+      pricePerAcre: String(eq.pricePerAcre || ''),
+      serviceRadius: String(eq.serviceRadius || 10),
+      village: eq.village || '',
+      taluka: eq.taluka || ''
+    })
+  }
+
+  const handleSaveEdit = async (e) => {
+    e.preventDefault()
+    if (!editingEq) return
+    setSaving(true)
+    setFeedback(null)
+    try {
+      const { data } = await api.put(`/api/equipment/${editingEq._id}`, {
+        pricePerAcre: Number(editForm.pricePerAcre),
+        serviceRadius: Number(editForm.serviceRadius),
+        village: editForm.village,
+        taluka: editForm.taluka
+      })
+      setEditingEq(null)
+      setFeedback({ type: 'success', text: data.message || 'Equipment updated' })
+      fetchListings()
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Update failed' })
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleToggleStatus = async (eq) => {
+    setFeedback(null)
+    try {
+      if (eq.status === 'inactive') {
+        await api.put(`/api/equipment/${eq._id}`, { status: 'active' })
+        setFeedback({ type: 'success', text: 'Equipment reactivated' })
+      } else {
+        await api.delete(`/api/equipment/${eq._id}`)
+        setFeedback({ type: 'success', text: 'Equipment deactivated' })
+      }
+      fetchListings()
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Status update failed' })
+    }
+  }
 
   return (
     <OwnerLayout>
@@ -65,6 +127,18 @@ export default function OwnerListings() {
       </div>
 
       <div className='px-4 py-4 flex flex-col gap-3'>
+        {feedback && (
+          <div
+            className={`px-4 py-3 rounded-2xl text-xs font-semibold border ${
+              feedback.type === 'success'
+                ? 'bg-green-50 border-green-200 text-green-700'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
         {/* KYC Alert if not approved */}
         {user?.kyc?.status !== 'approved' && (
           <div className='bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between gap-3 shadow-sm'>
@@ -91,6 +165,7 @@ export default function OwnerListings() {
             </button>
           </div>
         )}
+
         {loading && (
           <div className='flex flex-col gap-3'>
             {[1, 2, 3].map(i => (
@@ -193,12 +268,91 @@ export default function OwnerListings() {
                       ))}
                     </div>
                   )}
+
+                  {/* Actions */}
+                  <div className='flex gap-2 mt-3 pt-3 border-t border-neutral-100'>
+                    <button
+                      onClick={() => openEdit(eq)}
+                      className='flex-1 py-2 rounded-xl bg-[#F7F5F0] text-neutral-700 text-xs font-bold flex items-center justify-center gap-1'
+                    >
+                      <MdEdit size={14} />
+                      Edit
+                    </button>
+                    <button
+                      onClick={() => handleToggleStatus(eq)}
+                      className={`flex-1 py-2 rounded-xl text-xs font-bold flex items-center justify-center gap-1 ${
+                        eq.status === 'inactive'
+                          ? 'bg-green-50 text-green-700'
+                          : 'bg-red-50 text-red-500'
+                      }`}
+                    >
+                      <MdPowerSettingsNew size={14} />
+                      {eq.status === 'inactive' ? 'Activate' : 'Deactivate'}
+                    </button>
+                  </div>
                 </motion.div>
               )
             })}
           </div>
         )}
       </div>
+
+      {/* Edit Modal */}
+      {editingEq && (
+        <div className='fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4'>
+          <form onSubmit={handleSaveEdit} className='bg-white rounded-3xl p-6 max-w-sm w-full space-y-4'>
+            <h3 className='font-black text-neutral-900 text-base'>Edit Listing</h3>
+            <div>
+              <label className='text-xs font-bold text-neutral-500 block mb-1'>Price per Acre (₹)</label>
+              <input
+                type='number'
+                min='1'
+                required
+                value={editForm.pricePerAcre}
+                onChange={e => setEditForm(f => ({ ...f, pricePerAcre: e.target.value }))}
+                className='w-full p-3 rounded-2xl border-2 border-neutral-200 bg-[#F7F5F0] text-sm focus:outline-none focus:border-[#2D6A4F]'
+              />
+            </div>
+            <div>
+              <label className='text-xs font-bold text-neutral-500 block mb-1'>Service Radius (5–20 km)</label>
+              <input
+                type='number'
+                min='5'
+                max='20'
+                required
+                value={editForm.serviceRadius}
+                onChange={e => setEditForm(f => ({ ...f, serviceRadius: e.target.value }))}
+                className='w-full p-3 rounded-2xl border-2 border-neutral-200 bg-[#F7F5F0] text-sm focus:outline-none focus:border-[#2D6A4F]'
+              />
+            </div>
+            <div>
+              <label className='text-xs font-bold text-neutral-500 block mb-1'>Village</label>
+              <input
+                type='text'
+                value={editForm.village}
+                onChange={e => setEditForm(f => ({ ...f, village: e.target.value }))}
+                className='w-full p-3 rounded-2xl border-2 border-neutral-200 bg-[#F7F5F0] text-sm focus:outline-none focus:border-[#2D6A4F]'
+              />
+            </div>
+            <div className='flex gap-2'>
+              <button
+                type='button'
+                onClick={() => setEditingEq(null)}
+                className='flex-1 py-2.5 rounded-xl bg-neutral-100 text-neutral-600 text-xs font-bold'
+              >
+                Cancel
+              </button>
+              <button
+                type='submit'
+                disabled={saving}
+                className='flex-1 py-2.5 rounded-xl bg-[#2D6A4F] text-white text-xs font-bold disabled:opacity-60'
+              >
+                {saving ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </OwnerLayout>
   )
 }

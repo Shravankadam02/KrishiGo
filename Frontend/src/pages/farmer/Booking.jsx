@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { HiArrowLeft } from 'react-icons/hi'
@@ -7,7 +7,6 @@ import { FaTractor } from 'react-icons/fa'
 import FarmerLayout from '../../components/layout/FarmerLayout'
 import api from '../../services/api'
 import { formatPrice, toAcres } from '../../utils/helpers'
-import { MdMoney, MdPhoneAndroid } from 'react-icons/md'
 const landUnits = ['acres', 'bigha', 'hectare']
 
 export default function FarmerBooking() {
@@ -28,36 +27,30 @@ export default function FarmerBooking() {
     paymentMethod: 'cash'
   })
 
-  const [preview, setPreview] = useState({
-    acres: 0,
-    totalPrice: 0,
-    commission: 0,
-    ownerEarnings: 0
-  })
-
   useEffect(() => {
-    const fetch = async () => {
-      try {
-        const { data } = await api.get(`/api/equipment/${id}`)
-        setEquipment(data.equipment)
-      } catch (err) {
-        console.error(err)
-      } finally {
-        setLoading(false)
-      }
-    }
-    fetch()
+    let active = true
+    api.get(`/api/equipment/${id}`)
+      .then(({ data }) => {
+        if (active) setEquipment(data.equipment)
+      })
+      .catch(err => console.error(err))
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
   }, [id])
 
   // Calculate price preview
-  useEffect(() => {
-    if (!equipment || !form.landSize) return
+  const preview = useMemo(() => {
+    if (!equipment || !form.landSize) {
+      return { acres: 0, totalPrice: 0, commission: 0, ownerEarnings: 0 }
+    }
     const acres = toAcres(Number(form.landSize), form.landUnit)
     const totalPrice = Math.round(acres * equipment.pricePerAcre)
     const rate = totalPrice >= 5000 ? 0.15 : 0.10
     const commission = Math.round(totalPrice * rate)
     const ownerEarnings = totalPrice - commission
-    setPreview({ acres, totalPrice, commission, ownerEarnings })
+    return { acres, totalPrice, commission, ownerEarnings }
   }, [form.landSize, form.landUnit, equipment])
 
   const handleSubmit = async () => {

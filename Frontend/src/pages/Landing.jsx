@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { motion, useInView, useScroll, useTransform } from "framer-motion";
+import { motion, useInView } from "framer-motion";
 import {
   GiWheat,
   GiFarmer,
@@ -8,7 +8,6 @@ import {
   GiSpray,
   GiGears,
   GiScythe,
-  GiCorn,
 } from "react-icons/gi";
 import {
   MdVerified,
@@ -17,13 +16,14 @@ import {
   MdStar,
   MdPhone,
   MdSecurity,
-  MdAgriculture,
+  MdBusiness,
+  MdAdminPanelSettings,
+  MdKeyboardArrowDown,
 } from "react-icons/md";
 import { HiArrowRight, HiMenuAlt3, HiX } from "react-icons/hi";
 import { RiPlantLine } from "react-icons/ri";
 import { FaTractor } from "react-icons/fa";
 import logo from "../assets/logo.png";
-import tractorVideo from "../assets/hero_vid.mp4";
 
 // ── Google Fonts ──────────────────────────────────────
 // Add to index.html <head>:
@@ -209,6 +209,7 @@ export default function Landing() {
   const navigate = useNavigate();
   const [lang, setLang] = useState(localStorage.getItem("language") || "en");
   const [menuOpen, setMenuOpen] = useState(false);
+  const [loginMenuOpen, setLoginMenuOpen] = useState(false);
   const scrolled = useScrolled();
 
   const toggleLang = () => {
@@ -252,16 +253,67 @@ export default function Landing() {
             >
               {lang === "en" ? "मराठी" : "English"}
             </button>
-            <button
-              onClick={() => navigate("/login")}
-              className={`text-sm font-semibold transition-all ${
-                scrolled
-                  ? "text-neutral-700 hover:text-[#2D6A4F]"
-                  : "text-white/90 hover:text-white"
-              }`}
-            >
-              {lang === "en" ? "Login" : "लॉगिन"}
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => setLoginMenuOpen((v) => !v)}
+                className={`flex items-center gap-1 text-sm font-semibold transition-all ${
+                  scrolled
+                    ? "text-neutral-700 hover:text-[#2D6A4F]"
+                    : "text-white/90 hover:text-white"
+                }`}
+              >
+                {lang === "en" ? "Login" : "लॉगिन"}
+                <MdKeyboardArrowDown
+                  size={18}
+                  className={`transition-transform ${loginMenuOpen ? "rotate-180" : ""}`}
+                />
+              </button>
+
+              {loginMenuOpen && (
+                <div className="absolute right-0 mt-3 w-60 bg-white rounded-2xl shadow-xl border border-neutral-100 p-2 z-50">
+                  {[
+                    {
+                      label: lang === "en" ? "Farmer Login" : "शेतकरी लॉगिन",
+                      desc: lang === "en" ? "Rent farm machinery" : "शेती उपकरणे भाड्याने घ्या",
+                      Icon: FaTractor,
+                      color: "text-[#2D6A4F] bg-[#2D6A4F]/10",
+                      path: "/login?role=farmer",
+                    },
+                    {
+                      label: lang === "en" ? "Equipment Owner Login" : "मालक लॉगिन",
+                      desc: lang === "en" ? "List & manage equipment" : "उपकरणे नोंदवा",
+                      Icon: MdBusiness,
+                      color: "text-[#E76F51] bg-[#E76F51]/10",
+                      path: "/login?role=owner",
+                    },
+                    {
+                      label: lang === "en" ? "Admin Login" : "अॅडमिन लॉगिन",
+                      desc: lang === "en" ? "Platform & KYC portal" : "प्लॅटफॉर्म व्यवस्थापन",
+                      Icon: MdAdminPanelSettings,
+                      color: "text-neutral-800 bg-neutral-100",
+                      path: "/admin-login",
+                    },
+                  ].map((item) => (
+                    <button
+                      key={item.path}
+                      onClick={() => {
+                        setLoginMenuOpen(false);
+                        navigate(item.path);
+                      }}
+                      className="w-full flex items-center gap-3 p-2.5 rounded-xl hover:bg-[#F7F5F0] text-left transition-colors"
+                    >
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${item.color}`}>
+                        <item.Icon size={16} />
+                      </div>
+                      <div>
+                        <p className="text-xs font-bold text-neutral-900">{item.label}</p>
+                        <p className="text-[11px] text-neutral-400">{item.desc}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
             <button
               onClick={() => navigate("/login")}
               className="px-5 py-2.5 bg-[#E76F51] text-white text-sm font-bold rounded-xl hover:bg-[#F4A261] transition-all shadow-lg"
@@ -290,21 +342,30 @@ export default function Landing() {
           >
             <button
               onClick={() => {
-                navigate("/login");
+                navigate("/login?role=farmer");
                 setMenuOpen(false);
               }}
               className="text-left text-neutral-700 font-semibold py-2 border-b border-neutral-100"
             >
-              {lang === "en" ? "Login" : "लॉगिन"}
+              {lang === "en" ? "Farmer Login" : "शेतकरी लॉगिन"}
             </button>
             <button
               onClick={() => {
-                navigate("/login");
+                navigate("/login?role=owner");
                 setMenuOpen(false);
               }}
               className="text-left text-neutral-700 font-semibold py-2 border-b border-neutral-100"
             >
-              {lang === "en" ? "Register" : "नोंदणी"}
+              {lang === "en" ? "Equipment Owner Login" : "उपकरण मालक लॉगिन"}
+            </button>
+            <button
+              onClick={() => {
+                navigate("/admin-login");
+                setMenuOpen(false);
+              }}
+              className="text-left text-neutral-700 font-semibold py-2 border-b border-neutral-100"
+            >
+              {lang === "en" ? "Admin Login" : "अॅडमिन लॉगिन"}
             </button>
             <button
               onClick={toggleLang}
@@ -727,13 +788,14 @@ export default function Landing() {
               </h4>
               <ul className="flex flex-col gap-3 text-sm text-neutral-400">
                 {[
-                  { en: "Find Equipment", mr: "उपकरण शोधा" },
-                  { en: "List Equipment", mr: "उपकरण नोंदवा" },
-                  { en: "How it Works", mr: "कसे काम करते" },
+                  { en: "Find Equipment", mr: "उपकरण शोधा", path: "/login" },
+                  { en: "List Equipment", mr: "उपकरण नोंदवा", path: "/login" },
+                  { en: "How it Works", mr: "कसे काम करते", path: "/login" },
+                  { en: "Admin Login", mr: "अॅडमिन लॉगिन", path: "/admin-login" },
                 ].map((item, i) => (
                   <li
                     key={i}
-                    onClick={() => navigate("/login")}
+                    onClick={() => navigate(item.path)}
                     className="hover:text-white cursor-pointer transition-colors"
                   >
                     {lang === "en" ? item.en : item.mr}

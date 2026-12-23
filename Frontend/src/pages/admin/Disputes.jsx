@@ -1,11 +1,11 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { HiArrowLeft } from 'react-icons/hi'
 import { MdGavel } from 'react-icons/md'
 import AdminLayout from '../../components/layout/AdminLayout'
 import api from '../../services/api'
-import { formatDate, formatPrice } from '../../utils/helpers'
+import { formatDate } from '../../utils/helpers'
 
 const rulingOptions = [
   { key: 'farmer_right',   label: 'Farmer Right' },
@@ -20,12 +20,12 @@ export default function AdminDisputes() {
   const [disputes, setDisputes] = useState([])
   const [loading, setLoading] = useState(true)
   const [resolving, setResolving] = useState(null)
+  const [resolveTarget, setResolveTarget] = useState(null)
+  const [ruling, setRuling] = useState('farmer_right')
+  const [adminNotes, setAdminNotes] = useState('')
+  const [feedback, setFeedback] = useState(null)
 
-  useEffect(() => {
-    fetchDisputes()
-  }, [])
-
-  const fetchDisputes = async () => {
+  const fetchDisputes = useCallback(async () => {
     setLoading(true)
     try {
       const { data } = await api.get('/api/admin/disputes', {
@@ -37,27 +37,38 @@ export default function AdminDisputes() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  const handleResolve = async (disputeId) => {
-    const ruling = window.prompt(
-      `Select ruling:\n${rulingOptions.map((r, i) => `${i + 1}. ${r.label}`).join('\n')}\n\nEnter number:`
-    )
-    if (!ruling) return
-    const selectedRuling = rulingOptions[parseInt(ruling) - 1]
-    if (!selectedRuling) return alert('Invalid selection')
-
-    const notes = window.prompt('Admin notes (optional):') || ''
-
-    setResolving(disputeId)
-    try {
-      await api.put(`/api/admin/disputes/${disputeId}/resolve`, {
-        ruling: selectedRuling.key,
-        adminNotes: notes
+  useEffect(() => {
+    let active = true
+    api.get('/api/admin/disputes', { params: { status: 'open' } })
+      .then(({ data }) => {
+        if (active) setDisputes(data.disputes || [])
       })
+      .catch(err => console.error(err))
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [])
+
+  const handleResolveSubmit = async (e) => {
+    e.preventDefault()
+    if (!resolveTarget) return
+
+    setResolving(resolveTarget)
+    setFeedback(null)
+    try {
+      await api.put(`/api/admin/disputes/${resolveTarget}/resolve`, {
+        ruling,
+        adminNotes: adminNotes.trim()
+      })
+      setResolveTarget(null)
+      setAdminNotes('')
+      setFeedback({ type: 'success', text: 'Dispute resolved successfully' })
       fetchDisputes()
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to resolve')
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to resolve' })
     } finally {
       setResolving(null)
     }
@@ -81,6 +92,18 @@ export default function AdminDisputes() {
       </div>
 
       <div className='px-4 py-4'>
+        {feedback && (
+          <div
+            className={`mb-3 px-4 py-3 rounded-2xl text-xs font-semibold border ${
+              feedback.type === 'success'
+                ? 'bg-green-50 border-green-200 text-green-700'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
         {loading ? (
           <div className='flex flex-col gap-3'>
             {[1, 2].map(i => (
@@ -147,24 +170,61 @@ export default function AdminDisputes() {
 
                 <motion.button
                   whileTap={{ scale: 0.97 }}
-                  onClick={() => handleResolve(dispute._id)}
+                  onClick={() => setResolveTarget(dispute._id)}
                   disabled={resolving === dispute._id}
                   className='w-full flex items-center justify-center gap-2 py-3 bg-[#2D6A4F] text-white rounded-2xl text-sm font-bold disabled:opacity-60'
                 >
-                  {resolving === dispute._id ? (
-                    <span className='w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin' />
-                  ) : (
-                    <>
-                      <MdGavel size={18} />
-                      Make Ruling
-                    </>
-                  )}
+                  <MdGavel size={18} />
+                  Make Ruling
                 </motion.button>
               </motion.div>
             ))}
           </div>
         )}
       </div>
+
+      {resolveTarget && (
+        <div className='fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4'>
+          <form onSubmit={handleResolveSubmit} className='bg-white rounded-3xl p-6 max-w-sm w-full space-y-4'>
+            <h3 className='font-black text-neutral-900 text-base'>Resolve Dispute</h3>
+            <div>
+              <label className='text-xs font-bold text-neutral-500 block mb-1'>Ruling</label>
+              <select
+                value={ruling}
+                onChange={(e) => setRuling(e.target.value)}
+                className='w-full p-3 rounded-2xl border-2 border-neutral-200 bg-[#F7F5F0] text-sm focus:outline-none focus:border-[#2D6A4F]'
+              >
+                {rulingOptions.map((opt) => (
+                  <option key={opt.key} value={opt.key}>{opt.label}</option>
+                ))}
+              </select>
+            </div>
+            <textarea
+              rows={3}
+              value={adminNotes}
+              onChange={(e) => setAdminNotes(e.target.value)}
+              placeholder='Admin notes (optional)'
+              className='w-full p-3 rounded-2xl border-2 border-neutral-200 bg-[#F7F5F0] text-sm focus:outline-none focus:border-[#2D6A4F]'
+            />
+            <div className='flex gap-2'>
+              <button
+                type='button'
+                onClick={() => setResolveTarget(null)}
+                className='flex-1 py-2.5 rounded-xl bg-neutral-100 text-neutral-600 text-xs font-bold'
+              >
+                Cancel
+              </button>
+              <button
+                type='submit'
+                disabled={resolving === resolveTarget}
+                className='flex-1 py-2.5 rounded-xl bg-[#2D6A4F] text-white text-xs font-bold disabled:opacity-60'
+              >
+                {resolving === resolveTarget ? 'Resolving...' : 'Confirm Ruling'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AdminLayout>
   )
 }

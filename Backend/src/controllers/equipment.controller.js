@@ -63,11 +63,28 @@ export const createEquipment = async (req, res) => {
       insuranceUrl = await uploadFile(req.files.insurance[0].buffer, 'equipment/insurance')
     }
 
+    const parseJsonField = (val, fallback) => {
+      if (val === undefined || val === null || val === '') return fallback
+      if (typeof val !== 'string') return val
+      return JSON.parse(val)
+    }
+
+    let parsedSpecs, parsedAttachments
+    try {
+      parsedSpecs = parseJsonField(specs, {})
+      parsedAttachments = parseJsonField(attachments, [])
+    } catch {
+      return res.status(400).json({
+        success: false,
+        message: 'Invalid JSON in specs or attachments'
+      })
+    }
+
     const equipment = await Equipment.create({
       owner: req.user._id,
       type,
-      specs: typeof specs === 'string' ? JSON.parse(specs) : specs,
-      attachments: attachments ? JSON.parse(attachments) : [],
+      specs: parsedSpecs,
+      attachments: parsedAttachments,
       photos,
       rcUrl,
       insuranceUrl,
@@ -226,25 +243,25 @@ export const updateEquipment = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Equipment not found' })
     }
 
-    const { pricePerAcre, pricePerHour, serviceRadius, attachments, specs, village, taluka } = req.body
+    const { pricePerAcre, pricePerHour, serviceRadius, attachments, specs, village, taluka, status } = req.body
 
     const updateData = {}
     
     if (pricePerAcre !== undefined) {
       const p = Number(pricePerAcre)
-      if (p <= 0) return res.status(400).json({ success: false, message: 'Price must be greater than 0' })
+      if (!Number.isFinite(p) || p <= 0) return res.status(400).json({ success: false, message: 'Price must be greater than 0' })
       updateData.pricePerAcre = p
     }
     
-    if (pricePerHour !== undefined) {
+    if (pricePerHour !== undefined && pricePerHour !== '') {
       const p = Number(pricePerHour)
-      if (p <= 0) return res.status(400).json({ success: false, message: 'Price must be greater than 0' })
+      if (!Number.isFinite(p) || p <= 0) return res.status(400).json({ success: false, message: 'Price must be greater than 0' })
       updateData.pricePerHour = p
     }
 
     if (serviceRadius !== undefined) {
       const r = Number(serviceRadius)
-      if (r < 5 || r > 20) return res.status(400).json({ success: false, message: 'Radius must be between 5 and 20 km' })
+      if (!Number.isFinite(r) || r < 5 || r > 20) return res.status(400).json({ success: false, message: 'Radius must be between 5 and 20 km' })
       updateData.serviceRadius = r
     }
 
@@ -252,6 +269,12 @@ export const updateEquipment = async (req, res) => {
     if (specs !== undefined) updateData.specs = specs
     if (village !== undefined) updateData.village = village
     if (taluka !== undefined) updateData.taluka = taluka
+
+    if (status === 'inactive') {
+      updateData.status = 'inactive'
+    } else if (status === 'active' && equipment.status === 'inactive') {
+      updateData.status = equipment.verifiedAt ? 'approved' : 'pending'
+    }
 
     // Price change resets to pending for re-verification
     const needsReview = updateData.pricePerAcre !== undefined && updateData.pricePerAcre !== equipment.pricePerAcre
@@ -298,6 +321,32 @@ export const deactivateEquipment = async (req, res) => {
   }
 }
 
+// Admin — GET /api/admin/equipment (all registered equipment with optional status/search filter)
+export const getAllEquipmentAdmin = async (req, res) => {
+  try {
+    const { status, search } = req.query
+    const query = {}
+    if (status && status !== 'all') {
+      query.status = status
+    }
+    if (search) {
+      query.$or = [
+        { type: { $regex: search, $options: 'i' } },
+        { village: { $regex: search, $options: 'i' } },
+        { taluka: { $regex: search, $options: 'i' } }
+      ]
+    }
+
+    const equipment = await Equipment.find(query)
+      .populate('owner', 'name phone village kyc')
+      .sort({ createdAt: -1 })
+
+    res.json({ success: true, count: equipment.length, equipment })
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message })
+  }
+}
+
 // Admin — GET /api/admin/equipment/queue
 export const getEquipmentQueue = async (req, res) => {
   try {
@@ -316,8 +365,8 @@ export const reviewEquipment = async (req, res) => {
   try {
     const { action, reason } = req.body
 
-    if (!['approve', 'reject'].includes(action)) {
-      return res.status(400).json({ success: false, message: 'Action must be approve or reject' })
+    if (!['approve', 'reject', 'suspend', 'activate'].includes(action)) {
+      return res.status(400).json({ success: false, message: 'Action must be approve, reject, suspend, or activate' })
     }
 
     if (action === 'reject' && !reason) {
@@ -330,19 +379,30 @@ export const reviewEquipment = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Equipment not found' })
     }
 
+    const statusMap = {
+      approve: 'approved',
+      activate: 'approved',
+      reject: 'rejected',
+      suspend: 'suspended'
+    }
+
     const updateData = {
-      status: action === 'approve' ? 'approved' : 'rejected',
+      status: statusMap[action],
       verifiedAt: new Date(),
       verifiedBy: req.user._id
     }
 
-    if (action === 'reject') updateData.rejectionReason = reason
+    if (action === 'reject' || action === 'suspend') {
+      if (reason) updateData.rejectionReason = reason
+    } else {
+      updateData.rejectionReason = ''
+    }
 
     await Equipment.findByIdAndUpdate(req.params.id, updateData)
 
     res.json({
       success: true,
-      message: `Equipment ${action === 'approve' ? 'approved' : 'rejected'}`
+      message: `Equipment ${statusMap[action]}`
     })
   } catch (error) {
     res.status(500).json({ success: false, message: error.message })

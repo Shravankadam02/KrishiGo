@@ -1,6 +1,6 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import {
   HiArrowLeft,
   HiCheckCircle,
@@ -32,7 +32,6 @@ export default function Kyc() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [kycData, setKycData] = useState(null)
-  const [steps, setSteps] = useState([])
   const [bankInfo, setBankInfo] = useState(null)
   const [error, setError] = useState('')
   const [successMsg, setSuccessMsg] = useState('')
@@ -54,30 +53,42 @@ export default function Kyc() {
     pan: null,
   })
 
-  useEffect(() => {
-    fetchKYCStatus()
-  }, [])
-
-  const fetchKYCStatus = async () => {
+  const fetchKYCStatus = useCallback(async () => {
     setLoading(true)
     setError('')
     try {
       const { data } = await api.get('/api/kyc/status')
       setKycData(data.kyc)
-      setSteps(data.steps || [])
       if (data.bankAccount) {
         setBankInfo(data.bankAccount)
       }
     } catch (err) {
       console.error('Failed to fetch KYC status:', err)
-      // Fallback to user from store
       if (user?.kyc) {
         setKycData(user.kyc)
       }
     } finally {
       setLoading(false)
     }
-  }
+  }, [user])
+
+  useEffect(() => {
+    let active = true
+    api.get('/api/kyc/status')
+      .then(({ data }) => {
+        if (!active) return
+        setKycData(data.kyc)
+        if (data.bankAccount) setBankInfo(data.bankAccount)
+      })
+      .catch(err => {
+        console.error('Failed to fetch KYC status:', err)
+        if (active && user?.kyc) setKycData(user.kyc)
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [user?.kyc])
 
   const handleInputChange = (field, value) => {
     setForm(prev => ({ ...prev, [field]: value }))
@@ -87,9 +98,9 @@ export default function Kyc() {
   const handleFileChange = (field, file) => {
     if (!file) return
 
-    // Limit to 10MB
-    if (file.size > 10 * 1024 * 1024) {
-      setError(lang === 'en' ? 'File size must be under 10MB' : 'फाइल आकार 10MB पेक्षा कमी असावा')
+    // Limit to 5MB (matches backend multer limit)
+    if (file.size > 5 * 1024 * 1024) {
+      setError(lang === 'en' ? 'File size must be under 5MB' : 'फाइल आकार 5MB पेक्षा कमी असावा')
       return
     }
 

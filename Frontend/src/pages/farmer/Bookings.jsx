@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { HiArrowLeft } from 'react-icons/hi'
@@ -34,12 +34,7 @@ export default function FarmerBookings() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('all')
 
-  useEffect(() => {
-    fetchBookings()
-  }, [activeTab])
-
-  const fetchBookings = async () => {
-    setLoading(true)
+  const fetchBookings = useCallback(async () => {
     try {
       const params = {}
       if (activeTab !== 'all') params.status = activeTab
@@ -50,7 +45,22 @@ export default function FarmerBookings() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [activeTab])
+
+  useEffect(() => {
+    let active = true
+    const params = {}
+    if (activeTab !== 'all') params.status = activeTab
+    api.get('/api/bookings/farmer/mine', { params })
+      .then(({ data }) => {
+        if (active) setBookings(data.bookings || [])
+      })
+      .catch(err => console.error(err))
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [activeTab])
 
   const handleCancel = async (bookingId) => {
     if (!window.confirm('Are you sure you want to cancel this booking?')) return
@@ -213,12 +223,12 @@ export default function FarmerBookings() {
                       </button>
                     )}
 
-                    {booking.status === 'completed' && !booking.farmerRating?.submittedAt && (
+                    {['completed', 'cancelled_owner'].includes(booking.status) && !booking.farmerRating?.submittedAt && (
                       <button
-                        onClick={() => navigate(`/farmer/rate/${booking._id}`)}
+                        onClick={() => navigate(`/farmer/booking-detail/${booking._id}?action=rate`)}
                         className='px-4 py-2 bg-amber-50 rounded-xl text-xs font-bold text-amber-600'
                       >
-                        {lang === 'en' ? 'Rate' : 'रेट करा'}
+                        {lang === 'en' ? 'Rate Owner' : 'मालकाला रेट करा'}
                       </button>
                     )}
                   </div>

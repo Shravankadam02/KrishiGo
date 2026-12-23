@@ -48,7 +48,7 @@ export default function AdminDashboard() {
       value: dashboard.equipment.active,
       Icon: FaTractor,
       color: 'bg-green-50 text-green-600',
-      action: () => navigate('/admin/equipment')
+      action: () => navigate('/admin/equipment?status=approved')
     },
     {
       label: 'Total Bookings',
@@ -70,7 +70,7 @@ export default function AdminDashboard() {
       label: 'Equipment Queue',
       value: dashboard.equipment.pendingVerification,
       color: dashboard.equipment.pendingVerification > 0 ? 'bg-blue-500' : 'bg-neutral-300',
-      action: () => navigate('/admin/equipment')
+      action: () => navigate('/admin/equipment?status=pending')
     },
     {
       label: 'Open Disputes',
@@ -189,14 +189,7 @@ export default function AdminDashboard() {
             { label: 'Review KYC Applications', path: '/admin/kyc', Icon: MdVerifiedUser, badge: dashboard?.kyc.pending },
             { label: 'Verify Equipment Listings', path: '/admin/equipment', Icon: FaTractor, badge: dashboard?.equipment.pendingVerification },
             { label: 'Resolve Disputes', path: '/admin/disputes', Icon: MdGavel, badge: dashboard?.disputes.open },
-            { label: 'Generate Weekly Payouts', path: null, Icon: MdAccountBalance, badge: null, action: async () => {
-              try {
-                await api.post('/api/admin/payouts/generate')
-                alert('Payouts generated successfully')
-              } catch (err) {
-                alert(err.response?.data?.message || 'Failed')
-              }
-            }},
+            { label: 'Manage Owner Payouts', path: '/admin/payouts', Icon: MdAccountBalance, badge: null },
           ].map((item, i) => (
             <motion.div
               key={i}

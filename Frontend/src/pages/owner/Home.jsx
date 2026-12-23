@@ -26,36 +26,33 @@ export default function OwnerHome() {
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetchData()
-  }, [])
+    let active = true
+    Promise.all([
+      api.get('/api/bookings/owner/mine', { params: { status: 'pending' } }),
+      api.get('/api/equipment/owner/mine')
+    ])
+      .then(([bookingsRes, listingsRes]) => {
+        if (!active) return
+        const pending = bookingsRes.data.bookings || []
+        const allListings = listingsRes.data.equipment || []
 
-  const fetchData = async () => {
-    setLoading(true)
-    try {
-      const [bookingsRes, listingsRes] = await Promise.all([
-        api.get('/api/bookings/owner/mine', { params: { status: 'pending' } }),
-        api.get('/api/equipment/owner/mine')
-      ])
+        setPendingBookings(pending.slice(0, 3))
+        setListings(allListings.slice(0, 3))
 
-      const pending = bookingsRes.data.bookings || []
-      const allListings = listingsRes.data.equipment || []
-
-      setPendingBookings(pending.slice(0, 3))
-      setListings(allListings.slice(0, 3))
-
-      setStats({
-        totalListings: allListings.length,
-        activeListings: allListings.filter(l => l.status === 'approved').length,
-        pendingRequests: pending.length,
-        completedBookings: user?.completedBookings || 0,
-        totalEarnings: 0
+        setStats({
+          totalListings: allListings.length,
+          activeListings: allListings.filter(l => l.status === 'approved').length,
+          pendingRequests: pending.length,
+          completedBookings: user?.completedBookings || 0,
+          totalEarnings: 0
+        })
       })
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
-    }
-  }
+      .catch(err => console.error(err))
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [user?.completedBookings])
 
   const greeting = () => {
     const hour = new Date().getHours()

@@ -30,11 +30,13 @@ export const uploadPrivate = async (fileBuffer, folder, resourceType = 'auto') =
     const stream = cloudinary.uploader.upload_stream(
       {
         folder: `krishigo/${folder}`,
-        resource_type: resourceType
+        resource_type: resourceType,
+        type: 'authenticated',
+        access_mode: 'authenticated'
       },
       (error, result) => {
         if (error) reject(error)
-        else resolve(result.secure_url)
+        else resolve(`authenticated:${result.resource_type}:${result.public_id}`)
       }
     )
     stream.end(fileBuffer)

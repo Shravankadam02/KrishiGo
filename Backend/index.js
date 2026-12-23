@@ -50,10 +50,12 @@ app.get('/api/health', (req, res) => {
 
 const sendOtpLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 5 })
 const verifyOtpLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 })
+const adminLoginLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 10 })
 const apiLimiter = rateLimit({ windowMs: 15 * 60 * 1000, max: 300 })
 
 app.use('/api/auth/send-otp', sendOtpLimiter)
 app.use('/api/auth/verify-otp', verifyOtpLimiter)
+app.use('/api/auth/admin-login', adminLoginLimiter)
 app.use('/api/', apiLimiter)
 
 app.use('/api/auth', authRoutes)

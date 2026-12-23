@@ -115,7 +115,6 @@ export default function FarmerHome() {
   const [location, setLocation] = useState(null);
 
   const tip = seasonTips[new Date().getMonth()];
-  const TipIcon = tip.Icon;
 
   const toggleLang = () => {
     const next = lang === "en" ? "mr" : "en";
@@ -261,7 +260,7 @@ export default function FarmerHome() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              onClick={() => navigate(`/farmer/booking/${activeBooking._id}`)}
+              onClick={() => navigate(`/farmer/booking-detail/${activeBooking._id}`)}
               className="bg-[#E76F51] rounded-3xl p-4 cursor-pointer shadow-lg shadow-[#E76F51]/20"
             >
               <div className="flex items-center justify-between">

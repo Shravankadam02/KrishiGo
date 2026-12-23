@@ -1,23 +1,59 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion } from "framer-motion";
 import {
   MdPhone,
   MdArrowForward,
+  MdArrowBack,
   MdSecurity,
   MdSupportAgent,
   MdVerified,
   MdLanguage,
+  MdBusiness,
+  MdAdminPanelSettings,
 } from "react-icons/md";
+import { FaTractor } from "react-icons/fa";
 import { HiShieldCheck } from "react-icons/hi";
 import useAuthStore from "../../store/authStore";
 import logo from "../../assets/logo.png";
 
+const loginOptions = [
+  {
+    key: "farmer",
+    title: "Farmer Login",
+    subtitle: "Rent tractors, harvesters & farm tools nearby",
+    Icon: FaTractor,
+    accent: "bg-[#2D6A4F]/10 text-[#2D6A4F]",
+    borderHover: "hover:border-[#2D6A4F]",
+  },
+  {
+    key: "owner",
+    title: "Equipment Owner Login",
+    subtitle: "List machinery & manage booking requests",
+    Icon: MdBusiness,
+    accent: "bg-[#E76F51]/10 text-[#E76F51]",
+    borderHover: "hover:border-[#E76F51]",
+  },
+  {
+    key: "admin",
+    title: "Admin Login",
+    subtitle: "Verify KYC, equipment, disputes & payouts",
+    Icon: MdAdminPanelSettings,
+    accent: "bg-neutral-900/10 text-neutral-800",
+    borderHover: "hover:border-neutral-800",
+  },
+];
+
 export default function Login() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialRole = searchParams.get("role");
 
   const { sendOtp, isLoading, error, clearError } = useAuthStore();
 
+  const [loginRole, setLoginRole] = useState(
+    ["farmer", "owner"].includes(initialRole) ? initialRole : null
+  );
   const [phone, setPhone] = useState("");
   const [phoneError, setPhoneError] = useState("");
 
@@ -27,6 +63,16 @@ export default function Login() {
       return "Please enter a valid mobile number";
     }
     return "";
+  };
+
+  const handleSelectOption = (key) => {
+    clearError();
+    setPhoneError("");
+    if (key === "admin") {
+      navigate("/admin-login");
+      return;
+    }
+    setLoginRole(key);
   };
 
   const handleSubmit = async () => {
@@ -45,10 +91,16 @@ export default function Login() {
 
     if (result.success) {
       navigate("/verify-otp", {
-        state: { phone, demoMode: result.demoMode },
+        state: {
+          phone,
+          demoMode: result.demoMode,
+          preferredRole: loginRole,
+        },
       });
     }
   };
+
+  const activeMeta = loginOptions.find((o) => o.key === loginRole);
 
   return (
     <div
@@ -136,121 +188,189 @@ export default function Login() {
           </div>
 
           <div className="bg-white border border-neutral-100 shadow-sm rounded-[32px] p-8 md:p-10">
-            <div className="mb-8">
-              <div className="w-14 h-14 rounded-2xl bg-[#2D6A4F]/10 flex items-center justify-center mb-5">
-                <MdSecurity size={28} className="text-[#2D6A4F]" />
-              </div>
-
-              <h2
-                style={{ fontFamily: "'Playfair Display', serif" }}
-                className="text-3xl font-black text-neutral-900 mb-2"
-              >
-                Welcome to KrishiGo
-              </h2>
-
-              <p className="text-neutral-500 text-sm leading-relaxed">
-                Enter your mobile number to continue securely.
-              </p>
-            </div>
-
-            <div className="space-y-5">
+            {!loginRole ? (
               <div>
-                <label className="block text-sm font-semibold text-neutral-700 mb-2">
-                  Mobile Number
-                </label>
+                <div className="mb-7">
+                  <div className="w-14 h-14 rounded-2xl bg-[#2D6A4F]/10 flex items-center justify-center mb-5">
+                    <MdSecurity size={28} className="text-[#2D6A4F]" />
+                  </div>
 
-                <div className="relative">
-                  <div className="absolute left-4 top-1/2 -translate-y-1/2 flex items-center gap-2">
-                    <MdPhone
-                      size={20}
-                      className="text-neutral-400"
-                    />
+                  <h2
+                    style={{ fontFamily: "'Playfair Display', serif" }}
+                    className="text-3xl font-black text-neutral-900 mb-2"
+                  >
+                    Welcome to KrishiGo
+                  </h2>
 
-                    <span className="text-sm font-semibold text-neutral-500 border-r border-neutral-300 pr-2">
-                      +91
+                  <p className="text-neutral-500 text-sm leading-relaxed">
+                    Choose how you want to sign in.
+                  </p>
+                </div>
+
+                <div className="space-y-3">
+                  {loginOptions.map((option) => (
+                    <motion.button
+                      key={option.key}
+                      type="button"
+                      whileTap={{ scale: 0.98 }}
+                      onClick={() => handleSelectOption(option.key)}
+                      className={`w-full flex items-center gap-4 p-4 rounded-2xl border-2 border-neutral-100 bg-[#F7F5F0]/60 hover:bg-white ${option.borderHover} transition-all text-left group`}
+                    >
+                      <div
+                        className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 ${option.accent}`}
+                      >
+                        <option.Icon size={22} />
+                      </div>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-black text-neutral-900 text-base">
+                          {option.title}
+                        </p>
+                        <p className="text-neutral-500 text-xs mt-0.5">
+                          {option.subtitle}
+                        </p>
+                      </div>
+                      <MdArrowForward
+                        size={20}
+                        className="text-neutral-400 group-hover:text-neutral-800 group-hover:translate-x-0.5 transition-all shrink-0"
+                      />
+                    </motion.button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLoginRole(null);
+                    clearError();
+                    setPhoneError("");
+                  }}
+                  className="flex items-center gap-1.5 text-neutral-400 hover:text-neutral-700 text-xs font-semibold mb-5 transition-colors"
+                >
+                  <MdArrowBack size={16} />
+                  All login options
+                </button>
+
+                <div className="mb-7">
+                  <div className="flex items-center gap-3 mb-4">
+                    <div
+                      className={`w-12 h-12 rounded-2xl flex items-center justify-center ${activeMeta?.accent}`}
+                    >
+                      {activeMeta && <activeMeta.Icon size={22} />}
+                    </div>
+                    <span className="px-3 py-1 rounded-full bg-[#2D6A4F]/10 text-[#2D6A4F] text-xs font-bold">
+                      {activeMeta?.title}
                     </span>
                   </div>
 
-                  <input
-                    type="tel"
-                    autoFocus
-                    maxLength={10}
-                    value={phone}
-                    onChange={(e) => {
-                      setPhone(e.target.value.replace(/\D/g, ""));
-                      setPhoneError("");
-                      clearError();
-                    }}
-                    onKeyDown={(e) =>
-                      e.key === "Enter" && handleSubmit()
-                    }
-                    placeholder="Enter mobile number"
-                    className={`w-full pl-24 pr-4 py-4 rounded-2xl border-2 bg-[#F7F5F0]
-                    text-neutral-900 transition-all outline-none
-                    ${
-                      phoneError || error
-                        ? "border-red-400"
-                        : "border-neutral-200 focus:border-[#2D6A4F] focus:ring-4 focus:ring-[#2D6A4F]/10"
-                    }`}
-                  />
+                  <h2
+                    style={{ fontFamily: "'Playfair Display', serif" }}
+                    className="text-3xl font-black text-neutral-900 mb-2"
+                  >
+                    Sign in with Mobile
+                  </h2>
+
+                  <p className="text-neutral-500 text-sm leading-relaxed">
+                    Enter your mobile number to receive a one-time password.
+                  </p>
                 </div>
 
-                {phoneError && (
-                  <p className="text-red-500 text-xs mt-2">
-                    {phoneError}
+                <div className="space-y-5">
+                  <div>
+                    <label className="block text-sm font-semibold text-neutral-700 mb-2">
+                      Mobile Number
+                    </label>
+
+                    <div className="relative">
+                      <div className="absolute left-4 top-1/2 -translate-y-1/2 flex items-center gap-2">
+                        <MdPhone size={20} className="text-neutral-400" />
+
+                        <span className="text-sm font-semibold text-neutral-500 border-r border-neutral-300 pr-2">
+                          +91
+                        </span>
+                      </div>
+
+                      <input
+                        type="tel"
+                        autoFocus
+                        maxLength={10}
+                        value={phone}
+                        onChange={(e) => {
+                          setPhone(e.target.value.replace(/\D/g, ""));
+                          setPhoneError("");
+                          clearError();
+                        }}
+                        onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+                        placeholder="Enter mobile number"
+                        className={`w-full pl-24 pr-4 py-4 rounded-2xl border-2 bg-[#F7F5F0]
+                        text-neutral-900 transition-all outline-none
+                        ${
+                          phoneError || error
+                            ? "border-red-400"
+                            : "border-neutral-200 focus:border-[#2D6A4F] focus:ring-4 focus:ring-[#2D6A4F]/10"
+                        }`}
+                      />
+                    </div>
+
+                    {phoneError && (
+                      <p className="text-red-500 text-xs mt-2">{phoneError}</p>
+                    )}
+
+                    {error && (
+                      <p className="text-red-500 text-xs mt-2">{error}</p>
+                    )}
+                  </div>
+
+                  <motion.button
+                    whileTap={{ scale: 0.98 }}
+                    onClick={handleSubmit}
+                    disabled={isLoading}
+                    className="w-full h-14 rounded-2xl bg-[#2D6A4F] hover:bg-[#40916C]
+                    transition-all text-white font-bold flex items-center justify-center gap-2
+                    disabled:opacity-70"
+                  >
+                    {isLoading ? (
+                      <>
+                        <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        Sending OTP...
+                      </>
+                    ) : (
+                      <>
+                        Continue
+                        <MdArrowForward size={20} />
+                      </>
+                    )}
+                  </motion.button>
+
+                  <div className="flex items-center justify-center gap-2 text-xs text-neutral-400 pt-1">
+                    <HiShieldCheck size={16} />
+                    <span>Secure OTP Login</span>
+                  </div>
+
+                  <p className="text-center text-xs text-neutral-400 leading-relaxed pt-2">
+                    By continuing, you agree to our{" "}
+                    <span className="text-[#2D6A4F] font-semibold cursor-pointer hover:underline">
+                      Terms of Service
+                    </span>{" "}
+                    and{" "}
+                    <span className="text-[#2D6A4F] font-semibold cursor-pointer hover:underline">
+                      Privacy Policy
+                    </span>
                   </p>
-                )}
-
-                {error && (
-                  <p className="text-red-500 text-xs mt-2">
-                    {error}
-                  </p>
-                )}
+                </div>
               </div>
-
-              <motion.button
-                whileTap={{ scale: 0.98 }}
-                onClick={handleSubmit}
-                disabled={isLoading}
-                className="w-full h-14 rounded-2xl bg-[#2D6A4F] hover:bg-[#40916C]
-                transition-all text-white font-bold flex items-center justify-center gap-2
-                disabled:opacity-70"
-              >
-                {isLoading ? (
-                  <>
-                    <span className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Sending OTP...
-                  </>
-                ) : (
-                  <>
-                    Continue
-                    <MdArrowForward size={20} />
-                  </>
-                )}
-              </motion.button>
-
-              <div className="flex items-center justify-center gap-2 text-xs text-neutral-400 pt-1">
-                <HiShieldCheck size={16} />
-                <span>Secure OTP Login</span>
-              </div>
-
-              <p className="text-center text-xs text-neutral-400 leading-relaxed pt-2">
-                By continuing, you agree to our{" "}
-                <span className="text-[#2D6A4F] font-semibold cursor-pointer hover:underline">
-                  Terms of Service
-                </span>{" "}
-                and{" "}
-                <span className="text-[#2D6A4F] font-semibold cursor-pointer hover:underline">
-                  Privacy Policy
-                </span>
-              </p>
-            </div>
+            )}
           </div>
 
           <div className="mt-6 text-center">
-            <button className="inline-flex items-center gap-2 text-sm text-neutral-500 hover:text-[#2D6A4F] transition-colors">
+            <button
+              type="button"
+              onClick={() => navigate("/")}
+              className="inline-flex items-center gap-2 text-sm text-neutral-500 hover:text-[#2D6A4F] transition-colors"
+            >
               <MdSupportAgent size={18} />
-              Contact Support
+              Back to Home
             </button>
           </div>
         </motion.div>

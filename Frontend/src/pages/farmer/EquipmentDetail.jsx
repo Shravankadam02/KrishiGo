@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
-import { HiArrowLeft, HiPhone } from 'react-icons/hi'
+import { HiArrowLeft } from 'react-icons/hi'
 import { MdLocationOn, MdStar, MdVerified, MdCalendarToday } from 'react-icons/md'
 import { FaTractor } from 'react-icons/fa'
 import FarmerLayout from '../../components/layout/FarmerLayout'

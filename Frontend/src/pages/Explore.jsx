@@ -23,33 +23,29 @@ const categories = [
 export default function PublicExplore() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const lang = localStorage.getItem('language') || 'en'
 
   const [equipment, setEquipment] = useState([])
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [selectedType, setSelectedType] = useState(searchParams.get('type') || 'all')
 
   useEffect(() => {
-    fetchEquipment()
-  }, [selectedType])
-
-  const fetchEquipment = async () => {
-    setLoading(true)
-    try {
-      const params = {
-        lat: 20.0650,
-        lng: 74.1077
+    let active = true
+    const load = async () => {
+      try {
+        const params = { lat: 20.0650, lng: 74.1077 }
+        if (selectedType !== 'all') params.type = selectedType
+        const { data } = await api.get('/api/equipment', { params })
+        if (active) setEquipment(data.equipment || [])
+      } catch (err) {
+        console.error(err)
+      } finally {
+        if (active) setLoading(false)
       }
-      if (selectedType !== 'all') params.type = selectedType
-      const { data } = await api.get('/api/equipment', { params })
-      setEquipment(data.equipment || [])
-    } catch (err) {
-      console.error(err)
-    } finally {
-      setLoading(false)
     }
-  }
+    load()
+    return () => { active = false }
+  }, [selectedType])
 
   const filtered = equipment.filter(eq =>
     search === '' ||

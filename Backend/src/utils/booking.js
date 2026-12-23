@@ -1,3 +1,6 @@
+import { toAcres } from './units.js'
+export { toAcres }
+
 // Calculate commission based on booking value
 export const calculateCommission = (totalPrice) => {
   const rate = totalPrice >= 5000 ? 0.15 : 0.10
@@ -36,13 +39,6 @@ export const calculateCancellationPenalty = (booking, cancelledBy, cancelTime) =
     if (hoursUntilService > 6)  return { penalty: 500, ratingDrop: 0.3 }
     return { penalty: 1000, ratingDrop: 0.5 }
   }
-}
 
-// Convert land size to acres
-export const toAcres = (value, unit) => {
-  switch (unit) {
-    case 'bigha':   return value * 0.619
-    case 'hectare': return value * 2.471
-    default:        return value
-  }
+  return { penalty: 0, ratingDrop: 0 }
 }

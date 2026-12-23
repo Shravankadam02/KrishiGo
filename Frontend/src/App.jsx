@@ -44,9 +44,7 @@ import KycQueue from "./pages/admin/KycQueue";
 import EquipmentQueue from "./pages/admin/EquipmentQueue";
 import AdminUsers from "./pages/admin/Users";
 import AdminDisputes from "./pages/admin/Disputes";
-
-// Placeholder pages
-const AdminHome = () => <div>Admin Home</div>;
+import AdminPayouts from "./pages/admin/Payouts";
 
 // Error pages
 import NotFound from "./pages/NotFound";
@@ -89,15 +87,10 @@ export default function App() {
         if (!user) logout();
       });
     }
-  }, []);
+  }, [isAuthenticated, getMe, logout]);
 
   return (
     <BrowserRouter>
-      {import.meta.env.VITE_DEMO_MODE === "true" && (
-        <div className="bg-yellow-500 text-black text-center text-xs py-1 font-bold z-50 relative">
-          Demo mode: don't upload real Aadhaar, PAN or bank details.
-        </div>
-      )}
       <Routes>
         {/* Public */}
         <Route path="/" element={<Landing />} />
@@ -162,6 +155,7 @@ export default function App() {
           <Route path="equipment" element={<EquipmentQueue />} />
           <Route path="users" element={<AdminUsers />} />
           <Route path="disputes" element={<AdminDisputes />} />
+          <Route path="payouts" element={<AdminPayouts />} />
         </Route>
 
         {/* 404 */}

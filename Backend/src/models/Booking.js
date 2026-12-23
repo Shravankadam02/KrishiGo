@@ -77,7 +77,12 @@ const bookingSchema = new mongoose.Schema({
     comment: String,
     submittedAt: Date
   },
-  completedAt: Date
+  completedAt: Date,
+  payout: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'Payout',
+    default: null
+  }
 }, { timestamps: true })
 
 bookingSchema.index({ farmer: 1, status: 1 })

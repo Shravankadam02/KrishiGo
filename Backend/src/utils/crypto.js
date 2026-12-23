@@ -1,13 +1,11 @@
 import crypto from 'crypto'
 
-const DEFAULT_KEY_HEX = 'e4b98fa5f162594bc90a88dc6a63fa62e4b98fa5f162594bc90a88dc6a63fa62'
-
 const getSecretKey = () => {
   const envKey = process.env.BANK_ENCRYPTION_KEY
-  if (envKey && envKey.length === 64) {
-    return Buffer.from(envKey, 'hex')
+  if (!envKey || !/^[0-9a-fA-F]{64}$/.test(envKey)) {
+    throw new Error('BANK_ENCRYPTION_KEY must be set as a 64-character hex string (32 bytes)')
   }
-  return Buffer.from(DEFAULT_KEY_HEX, 'hex')
+  return Buffer.from(envKey, 'hex')
 }
 
 export const encrypt = (text) => {

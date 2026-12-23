@@ -1,6 +1,7 @@
 import crypto from 'crypto'
 import razorpay from '../config/razorpay.js'
 import Booking from '../models/Booking.js'
+import Payout from '../models/Payout.js'
 import User from '../models/User.js'
 import { sendTransactionalSMS } from '../utils/sms.js'
 
@@ -111,6 +112,13 @@ export const verifyPayment = async (req, res) => {
       paymentType
     } = req.body
 
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({
+        success: false,
+        message: 'Missing Razorpay payment verification fields.'
+      })
+    }
+
     // Verify signature
     const bodyStr = razorpay_order_id + '|' + razorpay_payment_id
     const expectedSignature = crypto
@@ -118,7 +126,9 @@ export const verifyPayment = async (req, res) => {
       .update(bodyStr)
       .digest('hex')
 
-    if (!crypto.timingSafeEqual(Buffer.from(expectedSignature), Buffer.from(razorpay_signature))) {
+    const expectedBuf = Buffer.from(expectedSignature)
+    const receivedBuf = Buffer.from(String(razorpay_signature))
+    if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
       return res.status(400).json({
         success: false,
         message: 'Payment verification failed. Invalid signature.'
@@ -194,12 +204,18 @@ export const handleWebhook = async (req, res) => {
     const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET
     const signature = req.headers['x-razorpay-signature']
 
+    if (!webhookSecret || !signature) {
+      return res.status(400).json({ success: false, message: 'Missing webhook signature' })
+    }
+
     const expectedSignature = crypto
       .createHmac('sha256', webhookSecret)
       .update(req.body)
       .digest('hex')
 
-    if (!crypto.timingSafeEqual(Buffer.from(expectedSignature), Buffer.from(signature))) {
+    const expectedBuf = Buffer.from(expectedSignature)
+    const receivedBuf = Buffer.from(String(signature))
+    if (expectedBuf.length !== receivedBuf.length || !crypto.timingSafeEqual(expectedBuf, receivedBuf)) {
       return res.status(400).json({ success: false, message: 'Invalid webhook signature' })
     }
 
@@ -266,6 +282,18 @@ export const getPaymentStatus = async (req, res) => {
         bookingStatus: booking.status
       }
     })
+  } catch (error) {
+    res.status(500).json({ success: false, message: error.message })
+  }
+}
+
+// GET /api/payments/owner/payouts
+export const getOwnerPayouts = async (req, res) => {
+  try {
+    const payouts = await Payout.find({ owner: req.user._id })
+      .sort({ createdAt: -1 })
+
+    res.json({ success: true, count: payouts.length, payouts })
   } catch (error) {
     res.status(500).json({ success: false, message: error.message })
   }

@@ -176,14 +176,32 @@ export const getKYCQueue = async (req, res) => {
 
     const expiresAt = Math.floor(Date.now() / 1000) + 600 // 10 mins
 
+    const resolveKycUrl = (storedValue) => {
+      if (!storedValue) return storedValue
+      if (storedValue.startsWith('authenticated:')) {
+        const [, resourceType, ...rest] = storedValue.split(':')
+        const publicId = rest.join(':')
+        return cloudinary.url(publicId, {
+          sign_url: true,
+          type: 'authenticated',
+          resource_type: resourceType || 'image',
+          expires_at: expiresAt
+        })
+      }
+      if (!storedValue.startsWith('http')) {
+        return cloudinary.url(storedValue, {
+          sign_url: true,
+          type: 'authenticated',
+          expires_at: expiresAt
+        })
+      }
+      return storedValue
+    }
+
     const queueWithSignedUrls = queue.map(u => {
       const obj = u.toObject()
-      if (obj.aadhaarUrl && !obj.aadhaarUrl.startsWith('http')) {
-        obj.aadhaarUrl = cloudinary.url(obj.aadhaarUrl, { sign_url: true, type: 'authenticated', expires_at: expiresAt })
-      }
-      if (obj.panUrl && !obj.panUrl.startsWith('http')) {
-        obj.panUrl = cloudinary.url(obj.panUrl, { sign_url: true, type: 'authenticated', expires_at: expiresAt })
-      }
+      obj.aadhaarUrl = resolveKycUrl(obj.aadhaarUrl)
+      obj.panUrl = resolveKycUrl(obj.panUrl)
       return obj
     })
 

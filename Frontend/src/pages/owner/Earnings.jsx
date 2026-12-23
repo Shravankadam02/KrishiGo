@@ -22,22 +22,28 @@ export default function OwnerEarnings() {
     .filter(b => b.status === 'completed')
     .reduce((sum, b) => sum + b.commission, 0)
 
-  const pendingPayout = bookings
-    .filter(b => b.status === 'completed' && b.paymentStatus === 'collected')
-    .reduce((sum, b) => sum + b.ownerEarnings, 0)
+  const paidOutTotal = payouts
+    .filter(p => p.status === 'paid')
+    .reduce((sum, p) => sum + p.netAmount, 0)
+
+  const pendingPayout = Math.max(0, totalEarned - paidOutTotal)
 
   useEffect(() => {
-    const fetch = async () => {
+    const fetchEarnings = async () => {
       try {
-        const { data } = await api.get('/api/bookings/owner/mine')
-        setBookings(data.bookings || [])
+        const [bookingsRes, payoutsRes] = await Promise.all([
+          api.get('/api/bookings/owner/mine'),
+          api.get('/api/payments/owner/payouts')
+        ])
+        setBookings(bookingsRes.data.bookings || [])
+        setPayouts(payoutsRes.data.payouts || [])
       } catch (err) {
         console.error(err)
       } finally {
         setLoading(false)
       }
     }
-    fetch()
+    fetchEarnings()
   }, [])
 
   return (
@@ -91,6 +97,37 @@ export default function OwnerEarnings() {
               : 'प्रत्येक सोमवारी तुमच्या बँक खात्यात पेआउट केला जातो'}
           </p>
         </div>
+
+        {/* Payout statements */}
+        {payouts.length > 0 && (
+          <div>
+            <h2 className='font-black text-neutral-900 text-sm mb-3'>
+              {lang === 'en' ? 'Weekly Payouts' : 'साप्ताहिक पेआउट'}
+            </h2>
+            <div className='flex flex-col gap-2'>
+              {payouts.map(p => (
+                <div key={p._id} className='bg-white rounded-2xl p-3.5 shadow-sm flex items-center justify-between'>
+                  <div>
+                    <p className='font-bold text-xs text-neutral-800'>
+                      {p.weekStart ? `${formatDate(p.weekStart)} – ${formatDate(p.weekEnd)}` : formatDate(p.createdAt)}
+                    </p>
+                    <p className='text-[11px] text-neutral-400'>
+                      {p.bookings?.length || 0} bookings · -{formatPrice(p.commission)} fee
+                    </p>
+                  </div>
+                  <div className='text-right'>
+                    <p className='font-black text-sm text-[#2D6A4F]'>{formatPrice(p.netAmount)}</p>
+                    <span className={`text-[10px] font-bold uppercase ${
+                      p.status === 'paid' ? 'text-green-600' : 'text-amber-600'
+                    }`}>
+                      {p.status}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Completed bookings */}
         <div>

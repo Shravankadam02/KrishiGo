@@ -236,7 +236,7 @@ export const acceptBooking = async (req, res) => {
       _id: req.params.id,
       owner: req.user._id,
       status: 'pending'
-    })
+    }).populate('equipment', 'type')
 
     if (!booking) {
       return res.status(404).json({
@@ -255,7 +255,7 @@ export const acceptBooking = async (req, res) => {
     }
 
     // Block date on equipment calendar
-    await Equipment.findByIdAndUpdate(booking.equipment, {
+    await Equipment.findByIdAndUpdate(booking.equipment._id, {
       $push: {
         availabilityCalendar: {
           date: booking.serviceDate,
@@ -267,10 +267,12 @@ export const acceptBooking = async (req, res) => {
     await Booking.findByIdAndUpdate(booking._id, { status: 'confirmed' })
 
     const farmer = await User.findById(booking.farmer)
-    await sendTransactionalSMS(farmer.phone, 'booking_accepted', {
-      equipment: booking.equipment.type || 'Equipment',
-      date: booking.serviceDate.toDateString()
-    })
+    if (farmer?.phone) {
+      await sendTransactionalSMS(farmer.phone, 'booking_accepted', {
+        equipment: booking.equipment?.type || 'Equipment',
+        date: booking.serviceDate.toDateString()
+      })
+    }
 
     res.json({ success: true, message: 'Booking confirmed' })
   } catch (error) {
@@ -362,14 +364,22 @@ export const cancelBooking = async (req, res) => {
       'cancellation.hoursBeforeService': Math.round(hoursUntilService)
     })
 
-    // Apply rating drop if any
+    // Apply rating drop and trust penalty safely (never push rating below 0)
+    const userToUpdateId = isFarmer ? booking.farmer : booking.owner
+    const userUpdates = {}
     if (ratingDrop > 0) {
-      const userToUpdate = isFarmer ? booking.farmer : booking.owner
-      await User.findByIdAndUpdate(userToUpdate, {
-        $inc: { rating: -ratingDrop, cancellationsThisMonth: 1 }
-      })
-    } else {
-      // If there is no rating drop, we should not increment cancellationsThisMonth
+      const cancellingUser = await User.findById(userToUpdateId).select('rating trustScore')
+      const nextRating = cancellingUser && cancellingUser.rating > 0
+        ? Math.max(0, Math.round((cancellingUser.rating - ratingDrop) * 10) / 10)
+        : 0
+      const nextTrust = Math.max(0, (cancellingUser?.trustScore ?? 50) - Math.round(ratingDrop * 20))
+      userUpdates.$set = { rating: nextRating, trustScore: nextTrust }
+      userUpdates.$inc = { cancellationsThisMonth: 1 }
+    } else if (isFarmer) {
+      userUpdates.$inc = { cancellationsThisMonth: 1 }
+    }
+    if (Object.keys(userUpdates).length > 0) {
+      await User.findByIdAndUpdate(userToUpdateId, userUpdates)
     }
 
     // Unblock date on equipment calendar
@@ -379,6 +389,19 @@ export const cancelBooking = async (req, res) => {
       }
     })
 
+    // Notify victim before sending response
+    try {
+      const victimUser = isFarmer ? await User.findById(booking.owner) : await User.findById(booking.farmer)
+      if (victimUser?.phone) {
+        await sendTransactionalSMS(victimUser.phone, 'booking_cancelled', {
+          by: isFarmer ? 'Farmer' : 'Owner',
+          date: booking.serviceDate.toDateString()
+        })
+      }
+    } catch (smsErr) {
+      console.error('SMS notification failed after cancellation:', smsErr.message)
+    }
+
     res.json({
       success: true,
       message: 'Booking cancelled',
@@ -386,13 +409,6 @@ export const cancelBooking = async (req, res) => {
       penaltyMessage: penalty > 0
         ? `A penalty of ₹${penalty} applies for late cancellation`
         : 'No penalty applied'
-    })
-
-    // Notify victim
-    const victimUser = isFarmer ? await User.findById(booking.owner) : await User.findById(booking.farmer)
-    await sendTransactionalSMS(victimUser.phone, 'booking_cancelled', {
-      by: isFarmer ? 'Farmer' : 'Owner',
-      date: booking.serviceDate.toDateString()
     })
 
   } catch (error) {
@@ -479,7 +495,7 @@ export const confirmPayment = async (req, res) => {
   }
 }
 
-// PUT /api/bookings/:id/rate — farmer or owner submits rating
+// PUT /api/bookings/:id/rate — farmer rates equipment and owner
 export const submitRating = async (req, res) => {
   try {
     const booking = await Booking.findById(req.params.id)
@@ -490,95 +506,79 @@ export const submitRating = async (req, res) => {
 
     const userId = req.user._id.toString()
     const isFarmer = booking.farmer.toString() === userId
-    const isOwner = booking.owner.toString() === userId
 
-    if (!isFarmer && !isOwner) {
-      return res.status(403).json({ success: false, message: 'Access denied' })
-    }
-
-    // Determine if rating is allowed based on status and who cancelled
-    let canRate = false
-    if (booking.status === 'completed') {
-      canRate = true
-    } else if (booking.status === 'cancelled_farmer' && isOwner) {
-      canRate = true
-    } else if (booking.status === 'cancelled_owner' && isFarmer) {
-      canRate = true
-    }
-
-    if (!canRate) {
-      return res.status(400).json({
+    if (!isFarmer) {
+      return res.status(403).json({
         success: false,
-        message: 'You cannot rate this booking. Only completed bookings or victims of a cancellation can rate.'
+        message: 'Only farmers can rate equipment and owners'
       })
     }
 
-    const { overall, comment, ...dimensions } = req.body
+    if (!['completed', 'cancelled_owner'].includes(booking.status)) {
+      return res.status(400).json({
+        success: false,
+        message: 'You can only rate completed bookings or bookings cancelled by the owner.'
+      })
+    }
 
-    if (!overall || overall < 1 || overall > 5) {
+    if (booking.farmerRating?.submittedAt) {
+      return res.status(400).json({ success: false, message: 'Already rated' })
+    }
+
+    const {
+      overall,
+      comment,
+      equipmentQuality,
+      operatorBehavior,
+      timeliness
+    } = req.body
+
+    const numericOverall = Number(overall)
+    if (!Number.isFinite(numericOverall) || numericOverall < 1 || numericOverall > 5) {
       return res.status(400).json({
         success: false,
         message: 'Overall rating (1-5) is required'
       })
     }
 
-    if (isFarmer) {
-      if (booking.farmerRating?.submittedAt) {
-        return res.status(400).json({ success: false, message: 'Already rated' })
+    const clampScore = (val) => {
+      if (val === undefined || val === null || val === '') return undefined
+      const num = Number(val)
+      return Number.isFinite(num) && num >= 1 && num <= 5 ? num : undefined
+    }
+
+    await Booking.findByIdAndUpdate(booking._id, {
+      farmerRating: {
+        equipmentQuality: clampScore(equipmentQuality),
+        operatorBehavior: clampScore(operatorBehavior),
+        timeliness: clampScore(timeliness),
+        overall: numericOverall,
+        comment: typeof comment === 'string' ? comment.trim().slice(0, 500) : '',
+        submittedAt: new Date()
       }
+    })
 
-      await Booking.findByIdAndUpdate(booking._id, {
-        farmerRating: {
-          ...dimensions,
-          overall,
-          comment,
-          submittedAt: new Date()
-        }
-      })
-
-      // Update equipment rating
-      const equipment = await Equipment.findById(booking.equipment)
+    // Update equipment rating
+    const equipment = await Equipment.findById(booking.equipment)
+    if (equipment) {
       const newCount = equipment.ratingCount + 1
-      const newRating = ((equipment.rating * equipment.ratingCount) + overall) / newCount
+      const newRating = ((equipment.rating * equipment.ratingCount) + numericOverall) / newCount
 
       await Equipment.findByIdAndUpdate(booking.equipment, {
         rating: Math.round(newRating * 10) / 10,
         ratingCount: newCount
       })
+    }
 
-      // Update owner rating
-      const owner = await User.findById(booking.owner)
+    // Update owner rating
+    const owner = await User.findById(booking.owner)
+    if (owner) {
       const ownerNewCount = owner.ratingCount + 1
-      const ownerNewRating = ((owner.rating * owner.ratingCount) + overall) / ownerNewCount
+      const ownerNewRating = ((owner.rating * owner.ratingCount) + numericOverall) / ownerNewCount
 
       await User.findByIdAndUpdate(booking.owner, {
         rating: Math.round(ownerNewRating * 10) / 10,
         ratingCount: ownerNewCount
-      })
-    }
-
-    if (isOwner) {
-      if (booking.ownerRating?.submittedAt) {
-        return res.status(400).json({ success: false, message: 'Already rated' })
-      }
-
-      await Booking.findByIdAndUpdate(booking._id, {
-        ownerRating: {
-          ...dimensions,
-          overall,
-          comment,
-          submittedAt: new Date()
-        }
-      })
-
-      // Update farmer rating
-      const farmer = await User.findById(booking.farmer)
-      const farmerNewCount = farmer.ratingCount + 1
-      const farmerNewRating = ((farmer.rating * farmer.ratingCount) + overall) / farmerNewCount
-
-      await User.findByIdAndUpdate(booking.farmer, {
-        rating: Math.round(farmerNewRating * 10) / 10,
-        ratingCount: farmerNewCount
       })
     }
 
@@ -606,11 +606,24 @@ export const fileDispute = async (req, res) => {
     }
 
     const { type, description } = req.body
+    const validTypes = ['equipment_service', 'pricing', 'behavioral', 'force_majeure']
 
-    if (!type || !description) {
+    if (!type || !validTypes.includes(type) || !description?.trim()) {
       return res.status(400).json({
         success: false,
-        message: 'Dispute type and description are required'
+        message: 'Valid dispute type and description are required'
+      })
+    }
+
+    const existingDispute = await Dispute.findOne({
+      booking: booking._id,
+      status: { $in: ['open', 'under_review'] }
+    })
+
+    if (existingDispute) {
+      return res.status(400).json({
+        success: false,
+        message: 'An active dispute already exists for this booking'
       })
     }
 

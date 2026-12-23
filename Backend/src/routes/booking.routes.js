@@ -27,7 +27,7 @@ router.put('/:id/reject', protect, restrictTo('owner'), rejectBooking)
 router.put('/:id/cancel', protect, cancelBooking)
 router.put('/:id/complete', protect, restrictTo('owner'), completeBooking)
 router.put('/:id/payment', protect, restrictTo('owner'), confirmPayment)
-router.put('/:id/rate', protect, submitRating)
+router.put('/:id/rate', protect, restrictTo('farmer'), submitRating)
 router.post(
   '/:id/dispute',
   protect,

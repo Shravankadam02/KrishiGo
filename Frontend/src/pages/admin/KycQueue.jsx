@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { HiArrowLeft } from 'react-icons/hi'
@@ -13,14 +13,12 @@ export default function KycQueue() {
   const [queue, setQueue] = useState([])
   const [loading, setLoading] = useState(true)
   const [actionLoading, setActionLoading] = useState(null)
+  const [rejectTarget, setRejectTarget] = useState(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [feedback, setFeedback] = useState(null)
 
-  useEffect(() => {
-    fetchQueue()
-  }, [])
-
-  const fetchQueue = async () => {
+  const fetchQueue = useCallback(async () => {
     setLoading(true)
-
     try {
       const { data } = await api.get('/api/admin/kyc')
       setQueue(data.queue || [])
@@ -29,27 +27,36 @@ export default function KycQueue() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
-  const handleAction = async (userId, action) => {
-    let reason = ''
+  useEffect(() => {
+    let active = true
+    api.get('/api/admin/kyc')
+      .then(({ data }) => {
+        if (active) setQueue(data.queue || [])
+      })
+      .catch(err => console.error(err))
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [])
 
-    if (action === 'reject') {
-      reason = window.prompt('Rejection reason:')
-      if (!reason) return
-    }
-
+  const handleAction = async (userId, action, reason = '') => {
     setActionLoading(`${userId}_${action}`)
+    setFeedback(null)
 
     try {
       await api.put(`/api/admin/kyc/${userId}`, {
         action,
         reason
       })
-
+      setRejectTarget(null)
+      setRejectReason('')
+      setFeedback({ type: 'success', text: `KYC ${action === 'approve' ? 'approved' : 'rejected'}` })
       fetchQueue()
     } catch (err) {
-      alert(err.response?.data?.message || 'Action failed')
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Action failed' })
     } finally {
       setActionLoading(null)
     }
@@ -79,6 +86,18 @@ export default function KycQueue() {
       </div>
 
       <div className='px-4 py-4'>
+        {feedback && (
+          <div
+            className={`mb-3 px-4 py-3 rounded-2xl text-xs font-semibold border ${
+              feedback.type === 'success'
+                ? 'bg-green-50 border-green-200 text-green-700'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
         {/* Loading State */}
         {loading && (
           <div className='flex flex-col gap-3'>
@@ -170,46 +189,35 @@ export default function KycQueue() {
                     }
                   ]
                     .filter(doc => doc.url)
-                    .map((doc, j) => {
-                      const href = doc.url.startsWith('http')
-                        ? doc.url
-                        : `https://res.cloudinary.com/dmoi023la/image/upload/${doc.url}`
-                      return (
-                        <a
-                          key={j}
-                          href={href}
-                          target='_blank'
-                          rel='noreferrer'
-                          className='flex items-center gap-2 p-2.5 bg-[#F7F5F0] rounded-xl hover:bg-[#2D6A4F]/10 transition-colors'
-                        >
-                          <MdOpenInNew
-                            size={16}
-                            className='text-[#2D6A4F]'
-                          />
+                    .map((doc, j) => (
+                      <a
+                        key={j}
+                        href={doc.url}
+                        target='_blank'
+                        rel='noreferrer'
+                        className='flex items-center gap-2 p-2.5 bg-[#F7F5F0] rounded-xl hover:bg-[#2D6A4F]/10 transition-colors'
+                      >
+                        <MdOpenInNew
+                          size={16}
+                          className='text-[#2D6A4F]'
+                        />
 
-                          <span className='text-xs font-bold text-[#2D6A4F]'>
-                            View {doc.label}
-                          </span>
-                        </a>
-                      )
-                    })}
+                        <span className='text-xs font-bold text-[#2D6A4F]'>
+                          View {doc.label}
+                        </span>
+                      </a>
+                    ))}
                 </div>
 
                 {/* Actions */}
                 <div className='flex gap-2'>
                   <motion.button
                     whileTap={{ scale: 0.97 }}
-                    onClick={() =>
-                      handleAction(owner._id, 'approve')
-                    }
-                    disabled={
-                      actionLoading ===
-                      `${owner._id}_approve`
-                    }
+                    onClick={() => handleAction(owner._id, 'approve')}
+                    disabled={actionLoading === `${owner._id}_approve`}
                     className='flex-1 flex items-center justify-center gap-2 py-3 bg-[#2D6A4F] text-white rounded-2xl text-sm font-bold disabled:opacity-60'
                   >
-                    {actionLoading ===
-                    `${owner._id}_approve` ? (
+                    {actionLoading === `${owner._id}_approve` ? (
                       <span className='w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin' />
                     ) : (
                       <>
@@ -221,13 +229,8 @@ export default function KycQueue() {
 
                   <motion.button
                     whileTap={{ scale: 0.97 }}
-                    onClick={() =>
-                      handleAction(owner._id, 'reject')
-                    }
-                    disabled={
-                      actionLoading ===
-                      `${owner._id}_reject`
-                    }
+                    onClick={() => setRejectTarget(owner._id)}
+                    disabled={actionLoading === `${owner._id}_reject`}
                     className='flex-1 flex items-center justify-center gap-2 py-3 bg-red-50 text-red-500 rounded-2xl text-sm font-bold border border-red-100 disabled:opacity-60'
                   >
                     <MdClose size={18} />
@@ -239,6 +242,49 @@ export default function KycQueue() {
           </div>
         )}
       </div>
+
+      {/* Reject Modal */}
+      {rejectTarget && (
+        <div className='fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4'>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!rejectReason.trim()) return
+              handleAction(rejectTarget, 'reject', rejectReason.trim())
+            }}
+            className='bg-white rounded-3xl p-6 max-w-sm w-full space-y-4'
+          >
+            <h3 className='font-black text-neutral-900 text-base'>Reject KYC</h3>
+            <textarea
+              rows={3}
+              required
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder='Enter rejection reason for the owner...'
+              className='w-full p-3 rounded-2xl border-2 border-neutral-200 bg-[#F7F5F0] text-sm focus:outline-none focus:border-[#2D6A4F]'
+            />
+            <div className='flex gap-2'>
+              <button
+                type='button'
+                onClick={() => {
+                  setRejectTarget(null)
+                  setRejectReason('')
+                }}
+                className='flex-1 py-2.5 rounded-xl bg-neutral-100 text-neutral-600 text-xs font-bold'
+              >
+                Cancel
+              </button>
+              <button
+                type='submit'
+                disabled={actionLoading === `${rejectTarget}_reject`}
+                className='flex-1 py-2.5 rounded-xl bg-red-500 text-white text-xs font-bold disabled:opacity-60'
+              >
+                Confirm Reject
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AdminLayout>
   )
 }

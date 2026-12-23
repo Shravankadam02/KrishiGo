@@ -310,15 +310,16 @@ export const generatePayouts = async (req, res) => {
     weekEnd.setDate(weekEnd.getDate() + 6)
     weekEnd.setHours(23, 59, 59, 999)
 
-    // Get all completed bookings this week not yet in a payout
+    // Get all completed & collected bookings this week not yet assigned to any payout
     const completedBookings = await Booking.find({
       status: 'completed',
       paymentStatus: 'collected',
-      completedAt: { $gte: weekStart, $lte: weekEnd }
+      payout: null,
+      completedAt: { $lte: weekEnd }
     })
 
     if (completedBookings.length === 0) {
-      return res.json({ success: true, message: 'No bookings to process this week' })
+      return res.json({ success: true, message: 'No pending bookings to process for payouts', payouts: [] })
     }
 
     // Group by owner
@@ -334,10 +335,11 @@ export const generatePayouts = async (req, res) => {
       const grossAmount = bookings.reduce((sum, b) => sum + b.totalPrice, 0)
       const commission = bookings.reduce((sum, b) => sum + b.commission, 0)
       const netAmount = grossAmount - commission
+      const bookingIds = bookings.map(b => b._id)
 
       const payout = await Payout.create({
         owner: ownerId,
-        bookings: bookings.map(b => b._id),
+        bookings: bookingIds,
         grossAmount,
         commission,
         penalties: 0,
@@ -346,6 +348,11 @@ export const generatePayouts = async (req, res) => {
         weekEnd,
         status: 'pending'
       })
+
+      await Booking.updateMany(
+        { _id: { $in: bookingIds } },
+        { $set: { payout: payout._id } }
+      )
 
       payouts.push(payout)
     }

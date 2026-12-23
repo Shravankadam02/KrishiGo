@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
-import { MdStar, MdLocationOn, MdEdit, MdLogout, MdVerified } from 'react-icons/md'
+import { MdLocationOn, MdEdit, MdLogout, MdVerified } from 'react-icons/md'
 import { HiClipboardList } from 'react-icons/hi'
 import { FaTractor } from 'react-icons/fa'
 import FarmerLayout from '../../components/layout/FarmerLayout'

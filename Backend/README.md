@@ -13,6 +13,7 @@ JWT_SECRET=your_jwt_secret
 
 # Demo & Admin
 DEMO_MODE=true
+ADMIN_EMAIL=admin@krishigo.in
 ADMIN_PHONE=9999999999
 ADMIN_PASSWORD_HASH=$2a$10$... (bcrypt hash of admin password)
 
@@ -22,7 +23,7 @@ CLOUDINARY_API_KEY=your_api_key
 CLOUDINARY_API_SECRET=your_api_secret
 
 # Encryption
-BANK_ENCRYPTION_KEY=a_32_byte_hex_string
+BANK_ENCRYPTION_KEY=a_64_char_hex_string_for_aes_256_gcm
 
 # Razorpay (Required for Payments)
 RAZORPAY_KEY_ID=your_razorpay_key_id

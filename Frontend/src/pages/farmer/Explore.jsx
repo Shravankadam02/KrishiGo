@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import { HiSearch, HiArrowLeft, HiFilter } from 'react-icons/hi'
@@ -52,13 +52,8 @@ export default function FarmerExplore() {
     }
   }, [])
 
-  // Fetch equipment
-  useEffect(() => {
+  const fetchEquipment = useCallback(async () => {
     if (!location) return
-    fetchEquipment()
-  }, [location, selectedType, date])
-
-  const fetchEquipment = async () => {
     setLoading(true)
     try {
       const params = {
@@ -77,7 +72,28 @@ export default function FarmerExplore() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [location, selectedType, date, priceRange.min, priceRange.max])
+
+  // Fetch equipment
+  useEffect(() => {
+    if (!location) return
+    let active = true
+    const params = { lat: location.lat, lng: location.lng }
+    if (selectedType !== 'all') params.type = selectedType
+    if (date) params.date = date
+    if (priceRange.min) params.minPrice = priceRange.min
+    if (priceRange.max) params.maxPrice = priceRange.max
+
+    api.get('/api/equipment', { params })
+      .then(({ data }) => {
+        if (active) setEquipment(data.equipment || [])
+      })
+      .catch(err => console.error(err))
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [location, selectedType, date, priceRange.min, priceRange.max])
 
   // Sort equipment
   const sorted = [...equipment]

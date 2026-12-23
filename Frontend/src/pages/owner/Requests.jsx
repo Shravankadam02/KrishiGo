@@ -1,9 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { HiArrowLeft } from 'react-icons/hi'
-import { MdLocationOn, MdCalendarToday, MdCheck, MdClose } from 'react-icons/md'
-import { FaTractor } from 'react-icons/fa'
+import { MdLocationOn, MdCalendarToday, MdCheck, MdClose, MdGavel, MdPhone } from 'react-icons/md'
 import OwnerLayout from '../../components/layout/OwnerLayout'
 import api from '../../services/api'
 import { formatPrice, formatDate } from '../../utils/helpers'
@@ -23,12 +22,14 @@ export default function OwnerRequests() {
   const [loading, setLoading] = useState(true)
   const [activeTab, setActiveTab] = useState('pending')
   const [actionLoading, setActionLoading] = useState(null)
+  const [feedback, setFeedback] = useState(null)
 
-  useEffect(() => {
-    fetchBookings()
-  }, [activeTab])
+  const [rejectTarget, setRejectTarget] = useState(null)
+  const [rejectReason, setRejectReason] = useState('')
+  const [disputeTarget, setDisputeTarget] = useState(null)
+  const [disputeForm, setDisputeForm] = useState({ type: 'pricing', description: '' })
 
-  const fetchBookings = async () => {
+  const fetchBookings = useCallback(async () => {
     setLoading(true)
     try {
       const params = activeTab !== 'all' ? { status: activeTab } : {}
@@ -39,29 +40,49 @@ export default function OwnerRequests() {
     } finally {
       setLoading(false)
     }
-  }
+  }, [activeTab])
+
+  useEffect(() => {
+    let active = true
+    const params = activeTab !== 'all' ? { status: activeTab } : {}
+    api.get('/api/bookings/owner/mine', { params })
+      .then(({ data }) => {
+        if (active) setBookings(data.bookings || [])
+      })
+      .catch(err => console.error(err))
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [activeTab])
 
   const handleAccept = async (bookingId) => {
     setActionLoading(bookingId + '_accept')
+    setFeedback(null)
     try {
       await api.put(`/api/bookings/${bookingId}/accept`)
+      setFeedback({ type: 'success', text: 'Booking confirmed!' })
       fetchBookings()
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to accept')
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to accept' })
     } finally {
       setActionLoading(null)
     }
   }
 
-  const handleReject = async (bookingId) => {
-    const reason = window.prompt('Reason for rejection (optional):')
-    if (reason === null) return
-    setActionLoading(bookingId + '_reject')
+  const handleRejectSubmit = async (e) => {
+    e.preventDefault()
+    if (!rejectTarget) return
+    setActionLoading(rejectTarget + '_reject')
+    setFeedback(null)
     try {
-      await api.put(`/api/bookings/${bookingId}/reject`, { reason })
+      await api.put(`/api/bookings/${rejectTarget}/reject`, { reason: rejectReason.trim() })
+      setRejectTarget(null)
+      setRejectReason('')
+      setFeedback({ type: 'success', text: 'Booking rejected' })
       fetchBookings()
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to reject')
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to reject' })
     } finally {
       setActionLoading(null)
     }
@@ -69,11 +90,13 @@ export default function OwnerRequests() {
 
   const handleComplete = async (bookingId) => {
     setActionLoading(bookingId + '_complete')
+    setFeedback(null)
     try {
-      await api.put(`/api/bookings/${bookingId}/complete`)
+      const { data } = await api.put(`/api/bookings/${bookingId}/complete`)
+      setFeedback({ type: 'success', text: data.message || 'Marked complete' })
       fetchBookings()
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to mark complete')
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to mark complete' })
     } finally {
       setActionLoading(null)
     }
@@ -81,11 +104,31 @@ export default function OwnerRequests() {
 
   const handleConfirmPayment = async (bookingId) => {
     setActionLoading(bookingId + '_payment')
+    setFeedback(null)
     try {
       await api.put(`/api/bookings/${bookingId}/payment`)
+      setFeedback({ type: 'success', text: 'Cash payment confirmed!' })
       fetchBookings()
     } catch (err) {
-      alert(err.response?.data?.message || 'Failed to confirm payment')
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to confirm payment' })
+    } finally {
+      setActionLoading(null)
+    }
+  }
+
+  const handleDisputeSubmit = async (e) => {
+    e.preventDefault()
+    if (!disputeTarget || !disputeForm.description.trim()) return
+    setActionLoading(disputeTarget + '_dispute')
+    setFeedback(null)
+    try {
+      await api.post(`/api/bookings/${disputeTarget}/dispute`, disputeForm)
+      setDisputeTarget(null)
+      setDisputeForm({ type: 'pricing', description: '' })
+      setFeedback({ type: 'success', text: 'Dispute filed for admin review' })
+      fetchBookings()
+    } catch (err) {
+      setFeedback({ type: 'error', text: err.response?.data?.message || 'Failed to file dispute' })
     } finally {
       setActionLoading(null)
     }
@@ -129,6 +172,18 @@ export default function OwnerRequests() {
       </div>
 
       <div className='px-4 py-4'>
+        {feedback && (
+          <div
+            className={`mb-3 px-4 py-3 rounded-2xl text-xs font-semibold border ${
+              feedback.type === 'success'
+                ? 'bg-green-50 border-green-200 text-green-700'
+                : 'bg-red-50 border-red-200 text-red-700'
+            }`}
+          >
+            {feedback.text}
+          </div>
+        )}
+
         {loading && (
           <div className='flex flex-col gap-3'>
             {[1, 2, 3].map(i => (
@@ -182,7 +237,7 @@ export default function OwnerRequests() {
                 </div>
 
                 {/* Details */}
-                <div className='flex gap-4 mb-3'>
+                <div className='flex flex-wrap gap-4 mb-3'>
                   <div className='flex items-center gap-1 text-neutral-400 text-xs'>
                     <MdCalendarToday size={12} />
                     <span>{formatDate(booking.serviceDate)}</span>
@@ -191,6 +246,15 @@ export default function OwnerRequests() {
                     <MdLocationOn size={12} />
                     <span>{booking.farmer?.village}</span>
                   </div>
+                  {booking.farmer?.phone && (
+                    <a
+                      href={`tel:${booking.farmer.phone}`}
+                      className='flex items-center gap-1 text-[#2D6A4F] font-semibold text-xs'
+                    >
+                      <MdPhone size={12} />
+                      <span>{booking.farmer.phone}</span>
+                    </a>
+                  )}
                 </div>
 
                 {/* Trust score */}
@@ -214,7 +278,7 @@ export default function OwnerRequests() {
                 </div>
 
                 {/* Actions */}
-                <div className='flex gap-2'>
+                <div className='flex flex-wrap gap-2'>
                   {booking.status === 'pending' && (
                     <>
                       <motion.button
@@ -234,7 +298,7 @@ export default function OwnerRequests() {
                       </motion.button>
                       <motion.button
                         whileTap={{ scale: 0.97 }}
-                        onClick={() => handleReject(booking._id)}
+                        onClick={() => setRejectTarget(booking._id)}
                         disabled={actionLoading === booking._id + '_reject'}
                         className='flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-red-50 text-red-500 rounded-2xl text-xs font-bold border border-red-100 disabled:opacity-60'
                       >
@@ -282,12 +346,96 @@ export default function OwnerRequests() {
                       {lang === 'en' ? 'Completed' : 'पूर्ण झाले'}
                     </div>
                   )}
+
+                  {['confirmed', 'in_progress', 'completed'].includes(booking.status) && (
+                    <button
+                      onClick={() => setDisputeTarget(booking._id)}
+                      className='px-3 py-2.5 bg-neutral-100 text-neutral-600 rounded-2xl text-xs font-bold flex items-center gap-1'
+                    >
+                      <MdGavel size={14} />
+                      Dispute
+                    </button>
+                  )}
                 </div>
               </motion.div>
             ))}
           </div>
         )}
       </div>
+
+      {/* Reject Modal */}
+      {rejectTarget && (
+        <div className='fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4'>
+          <form onSubmit={handleRejectSubmit} className='bg-white rounded-3xl p-6 max-w-sm w-full space-y-4'>
+            <h3 className='font-black text-neutral-900 text-base'>Reject Booking</h3>
+            <textarea
+              rows={3}
+              value={rejectReason}
+              onChange={(e) => setRejectReason(e.target.value)}
+              placeholder='Reason for rejection (optional)'
+              className='w-full p-3 rounded-2xl border-2 border-neutral-200 bg-[#F7F5F0] text-sm focus:outline-none focus:border-[#2D6A4F]'
+            />
+            <div className='flex gap-2'>
+              <button
+                type='button'
+                onClick={() => setRejectTarget(null)}
+                className='flex-1 py-2.5 rounded-xl bg-neutral-100 text-neutral-600 text-xs font-bold'
+              >
+                Cancel
+              </button>
+              <button
+                type='submit'
+                disabled={actionLoading === rejectTarget + '_reject'}
+                className='flex-1 py-2.5 rounded-xl bg-red-500 text-white text-xs font-bold disabled:opacity-60'
+              >
+                Confirm Reject
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Dispute Modal */}
+      {disputeTarget && (
+        <div className='fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4'>
+          <form onSubmit={handleDisputeSubmit} className='bg-white rounded-3xl p-6 max-w-sm w-full space-y-4'>
+            <h3 className='font-black text-neutral-900 text-base'>File Dispute</h3>
+            <select
+              value={disputeForm.type}
+              onChange={(e) => setDisputeForm((f) => ({ ...f, type: e.target.value }))}
+              className='w-full p-3 rounded-2xl border-2 border-neutral-200 bg-[#F7F5F0] text-sm focus:outline-none focus:border-[#2D6A4F]'
+            >
+              <option value='pricing'>Pricing / Payment Issue</option>
+              <option value='equipment_service'>Service / Field Issue</option>
+              <option value='behavioral'>Behavioral Issue</option>
+              <option value='force_majeure'>Weather / Force Majeure</option>
+            </select>
+            <textarea
+              rows={3}
+              required
+              value={disputeForm.description}
+              onChange={(e) => setDisputeForm((f) => ({ ...f, description: e.target.value }))}
+              placeholder='Describe the issue...'
+              className='w-full p-3 rounded-2xl border-2 border-neutral-200 bg-[#F7F5F0] text-sm focus:outline-none focus:border-[#2D6A4F]'
+            />
+            <div className='flex gap-2'>
+              <button
+                type='button'
+                onClick={() => setDisputeTarget(null)}
+                className='flex-1 py-2.5 rounded-xl bg-neutral-100 text-neutral-600 text-xs font-bold'
+              >
+                Cancel
+              </button>
+              <button
+                type='submit'
+                className='flex-1 py-2.5 rounded-xl bg-[#E76F51] text-white text-xs font-bold'
+              >
+                Submit Dispute
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </OwnerLayout>
   )
 }

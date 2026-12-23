@@ -11,24 +11,19 @@ export default function VerifyOtp() {
   const phone = location.state?.phone;
 
   const { verifyOtp, sendOtp, isLoading, error, clearError } = useAuthStore();
-  const [name, setName] = useState("");
-  const [nameError, setNameError] = useState("");
   const [otp, setOtp] = useState(["", "", "", "", "", ""]);
   const [timer, setTimer] = useState(30);
-  const [canResend, setCanResend] = useState(false);
+  const canResend = timer === 0;
   const inputRefs = useRef([]);
 
   // Redirect if no phone
   useEffect(() => {
     if (!phone) navigate("/login");
-  }, [phone]);
+  }, [phone, navigate]);
 
   // Countdown timer
   useEffect(() => {
-    if (timer === 0) {
-      setCanResend(true);
-      return;
-    }
+    if (timer === 0) return;
     const interval = setInterval(() => setTimer((t) => t - 1), 1000);
     return () => clearInterval(interval);
   }, [timer]);
@@ -64,7 +59,13 @@ export default function VerifyOtp() {
     const result = await verifyOtp(phone, otpValue);
     if (result.success) {
       if (result.isNewUser || !result.user?.isProfileComplete) {
-        navigate("/role-select");
+        const preferredRole = location.state?.preferredRole;
+        if (["farmer", "owner"].includes(preferredRole)) {
+          useAuthStore.getState().updateUser({ role: preferredRole });
+          navigate("/complete-profile");
+        } else {
+          navigate("/role-select");
+        }
       } else {
         // Check if there's a post-login redirect
         const redirect = localStorage.getItem("postLoginRedirect");
@@ -81,7 +82,6 @@ export default function VerifyOtp() {
   const handleResend = async () => {
     setOtp(["", "", "", "", "", ""]);
     setTimer(30);
-    setCanResend(false);
     clearError();
     await sendOtp(phone);
     inputRefs.current[0]?.focus();

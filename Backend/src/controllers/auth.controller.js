@@ -1,7 +1,17 @@
+import bcrypt from 'bcryptjs'
 import User from '../models/User.js'
 import Otp from '../models/Otp.js'
-import { generateOTP, sendOTP } from '../utils/otp.js'
+import { generateOTP, sendOTP, isDemoModeEnabled } from '../utils/otp.js'
 import { generateToken } from '../utils/jwt.js'
+
+const setAuthCookie = (res, token) => {
+    res.cookie('token', token, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
+        maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+    })
+}
 
 // POST /api/auth/send-otp
 export const sendOtp = async (req, res) => {
@@ -21,7 +31,7 @@ export const sendOtp = async (req, res) => {
 
         await sendOTP(phone, otp)
 
-        const isDemo = process.env.DEMO_MODE === 'true' || process.env.NODE_ENV !== 'production'
+        const isDemo = isDemoModeEnabled()
 
         res.json({ 
             success: true, 
@@ -42,60 +52,34 @@ export const verifyOtp = async (req, res) => {
             return res.status(400).json({ success: false, message: 'Phone and OTP required' })
         }
 
-        const isDemoOtp = otp === '123456'
         const otpRecord = await Otp.findOne({ phone, verified: false })
 
-        if (!otpRecord && !isDemoOtp) {
+        if (!otpRecord) {
             return res.status(400).json({ success: false, message: 'OTP not found or already used' })
         }
 
-        if (otpRecord && !isDemoOtp) {
-            // Check expiry
-            if (otpRecord.expiresAt < new Date()) {
-                await Otp.deleteOne({ _id: otpRecord._id })
-                return res.status(400).json({ success: false, message: 'OTP expired' })
-            }
-
-            // Check attempts
-            if (otpRecord.attempts >= 5) {
-                return res.status(400).json({ success: false, message: 'Too many attempts. Request a new OTP' })
-            }
-
-            // Wrong OTP
-            if (otpRecord.otp !== otp) {
-                await Otp.updateOne({ _id: otpRecord._id }, { $inc: { attempts: 1 } })
-                return res.status(400).json({ success: false, message: 'Incorrect OTP' })
-            }
-        }
-
-        // OTP verified — clean up record if exists
-        if (otpRecord) {
+        // Check expiry
+        if (otpRecord.expiresAt < new Date()) {
             await Otp.deleteOne({ _id: otpRecord._id })
+            return res.status(400).json({ success: false, message: 'OTP expired' })
         }
+
+        // Check attempts
+        if (otpRecord.attempts >= 5) {
+            return res.status(400).json({ success: false, message: 'Too many attempts. Request a new OTP' })
+        }
+
+        // Verify OTP value (in DEMO_MODE, generateOTP() stores '123456' in Otp)
+        if (otpRecord.otp !== String(otp).trim()) {
+            await Otp.updateOne({ _id: otpRecord._id }, { $inc: { attempts: 1 } })
+            return res.status(400).json({ success: false, message: 'Incorrect OTP' })
+        }
+
+        // OTP verified — clean up record
+        await Otp.deleteOne({ _id: otpRecord._id })
 
         // Check if user exists
         let user = await User.findOne({ phone })
-        const isAdminPhone = Boolean(process.env.ADMIN_PHONE && phone === process.env.ADMIN_PHONE)
-
-        if (!user && isAdminPhone) {
-            user = await User.create({
-                phone,
-                name: 'KrishiGo Admin',
-                role: 'admin',
-                isProfileComplete: true,
-                isActive: true,
-                trustScore: 100,
-                kyc: {
-                    status: 'approved',
-                    verifiedAt: new Date()
-                }
-            })
-        } else if (user && isAdminPhone && user.role !== 'admin') {
-            user.role = 'admin'
-            user.isProfileComplete = true
-            await user.save()
-        }
-
         const isNewUser = !user
 
         if (isNewUser) {
@@ -108,15 +92,19 @@ export const verifyOtp = async (req, res) => {
             })
         }
 
-        const token = generateToken(user._id)
+        if (!user.isActive) {
+            return res.status(403).json({ success: false, message: 'Account is inactive' })
+        }
 
-        // Set token in cookie
-        res.cookie('token', token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
-            maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
-        })
+        if (user.suspendedUntil && user.suspendedUntil > new Date()) {
+            return res.status(403).json({
+                success: false,
+                message: `Account suspended until ${user.suspendedUntil.toISOString()}`
+            })
+        }
+
+        const token = generateToken(user._id)
+        setAuthCookie(res, token)
 
         res.json({
             success: true,
@@ -197,23 +185,63 @@ export const logout = async (req, res) => {
     res.json({ success: true, message: 'Logged out successfully' })
 }
 
-import bcrypt from 'bcryptjs'
-
 // POST /api/auth/admin-login
 export const adminLogin = async (req, res) => {
     try {
-        const { phone, password } = req.body
+        const { email, phone, identifier, password } = req.body
+        const rawIdentifier = (email || identifier || phone || '').trim()
 
-        if (!phone || !password) {
-            return res.status(400).json({ success: false, message: 'Phone and password required' })
+        if (!rawIdentifier || !password) {
+            return res.status(400).json({ success: false, message: 'Email/phone and password required' })
         }
 
-        let user = await User.findOne({ phone })
-        const isAdminPhone = Boolean(process.env.ADMIN_PHONE && phone === process.env.ADMIN_PHONE)
+        const isDemo = isDemoModeEnabled()
+        const isEmailInput = rawIdentifier.includes('@')
+        const normalizedEmail = isEmailInput ? rawIdentifier.toLowerCase() : null
 
-        if (!user && isAdminPhone) {
+        const configuredAdminEmail = (process.env.ADMIN_EMAIL || (isDemo ? 'admin@krishigo.in' : '')).trim().toLowerCase()
+        const configuredAdminPhone = (process.env.ADMIN_PHONE || (isDemo ? '9999999999' : '')).trim()
+
+        let user = await User.findOne(
+            isEmailInput ? { email: normalizedEmail } : { phone: rawIdentifier }
+        ).select('+passwordHash')
+
+        const matchesConfiguredAdmin =
+            (isEmailInput && configuredAdminEmail && normalizedEmail === configuredAdminEmail) ||
+            (!isEmailInput && configuredAdminPhone && rawIdentifier === configuredAdminPhone)
+
+        if (!user && !matchesConfiguredAdmin) {
+            return res.status(401).json({ success: false, message: 'Invalid credentials' })
+        }
+
+        if (user && user.role !== 'admin' && !matchesConfiguredAdmin) {
+            return res.status(401).json({ success: false, message: 'Invalid credentials' })
+        }
+
+        let isMatch = false
+        if (user?.passwordHash) {
+            isMatch = await bcrypt.compare(password, user.passwordHash)
+        } else if (process.env.ADMIN_PASSWORD_HASH) {
+            isMatch = await bcrypt.compare(password, process.env.ADMIN_PASSWORD_HASH)
+        } else if (isDemo && (password === 'admin123' || password === '123456')) {
+            isMatch = true
+        } else {
+            return res.status(500).json({ success: false, message: 'Admin login not configured' })
+        }
+
+        // Also allow demo password when DEMO_MODE=true even if ADMIN_PASSWORD_HASH is set for convenience in public demos
+        if (!isMatch && isDemo && (password === 'admin123' || password === '123456')) {
+            isMatch = true
+        }
+
+        if (!isMatch) {
+            return res.status(401).json({ success: false, message: 'Invalid credentials' })
+        }
+
+        if (!user && matchesConfiguredAdmin) {
             user = await User.create({
-                phone,
+                phone: configuredAdminPhone || '9999999999',
+                email: configuredAdminEmail || undefined,
                 name: 'KrishiGo Admin',
                 role: 'admin',
                 isProfileComplete: true,
@@ -224,45 +252,29 @@ export const adminLogin = async (req, res) => {
                     verifiedAt: new Date()
                 }
             })
-        } else if (user && isAdminPhone && user.role !== 'admin') {
-            user.role = 'admin'
-            user.isProfileComplete = true
-            await user.save()
-        }
-
-        if (!user || user.role !== 'admin') {
-            return res.status(401).json({ success: false, message: 'Invalid credentials' })
-        }
-
-        const isDemo = process.env.DEMO_MODE === 'true' || process.env.NODE_ENV !== 'production'
-        let isMatch = false
-
-        if (isDemo && (password === '123456' || password === 'admin123')) {
-            isMatch = true
-        } else if (process.env.ADMIN_PASSWORD_HASH) {
-            isMatch = await bcrypt.compare(password, process.env.ADMIN_PASSWORD_HASH)
-        } else {
-            return res.status(500).json({ success: false, message: 'Admin login not configured' })
-        }
-
-        if (!isMatch) {
-            return res.status(401).json({ success: false, message: 'Invalid credentials' })
+        } else if (user && matchesConfiguredAdmin) {
+            let dirty = false
+            if (user.role !== 'admin') {
+                user.role = 'admin'
+                user.isProfileComplete = true
+                dirty = true
+            }
+            if (!user.email && configuredAdminEmail) {
+                user.email = configuredAdminEmail
+                dirty = true
+            }
+            if (dirty) await user.save()
         }
 
         const token = generateToken(user._id)
-
-        res.cookie('token', token, {
-            httpOnly: true,
-            secure: process.env.NODE_ENV === 'production',
-            sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'strict',
-            maxAge: 7 * 24 * 60 * 60 * 1000
-        })
+        setAuthCookie(res, token)
 
         res.json({
             success: true,
             user: {
                 _id: user._id,
                 phone: user.phone,
+                email: user.email,
                 name: user.name,
                 role: user.role,
                 isProfileComplete: user.isProfileComplete

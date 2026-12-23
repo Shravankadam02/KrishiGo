@@ -16,6 +16,7 @@ import {
   reviewKYC
 } from '../controllers/kyc.controller.js'
 import {
+  getAllEquipmentAdmin,
   getEquipmentQueue,
   reviewEquipment
 } from '../controllers/equipment.controller.js'
@@ -42,6 +43,7 @@ router.get('/kyc', getKYCQueue)
 router.put('/kyc/:userId', reviewKYC)
 
 // Equipment
+router.get('/equipment', getAllEquipmentAdmin)
 router.get('/equipment/queue', getEquipmentQueue)
 router.put('/equipment/:id', reviewEquipment)
 

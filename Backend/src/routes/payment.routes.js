@@ -3,7 +3,8 @@ import {
   createOrder,
   verifyPayment,
   handleWebhook,
-  getPaymentStatus
+  getPaymentStatus,
+  getOwnerPayouts
 } from '../controllers/payment.controller.js'
 import { protect, restrictTo } from '../middlewares/auth.js'
 
@@ -16,5 +17,6 @@ router.post('/webhook', handleWebhook)
 router.post('/create-order', protect, restrictTo('farmer'), createOrder)
 router.post('/verify', protect, restrictTo('farmer'), verifyPayment)
 router.get('/booking/:bookingId', protect, restrictTo('farmer'), getPaymentStatus)
+router.get('/owner/payouts', protect, restrictTo('owner'), getOwnerPayouts)
 
 export default router
