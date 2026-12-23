@@ -206,10 +206,14 @@ export default function FarmerHome() {
             >
               {lang === "en" ? "मराठी" : "EN"}
             </motion.button>
-            <button className="relative w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center">
+            <button
+              onClick={() => navigate("/farmer/bookings")}
+              className="relative w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center"
+            >
               <HiBell size={18} className="text-white" />
-
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E76F51]" />
+              {activeBooking && (
+                <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#E76F51]" />
+              )}
             </button>
           </div>
         </div>
@@ -253,15 +257,25 @@ export default function FarmerHome() {
 
       {/* ── Content ── */}
       <div className="px-4 -mt-10 relative z-10 flex flex-col gap-4">
-        {/* Active booking */}
+        {/* Active booking / Advance required notification */}
         <AnimatePresence>
           {activeBooking && (
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: -10 }}
-              onClick={() => navigate(`/farmer/booking-detail/${activeBooking._id}`)}
-              className="bg-[#E76F51] rounded-3xl p-4 cursor-pointer shadow-lg shadow-[#E76F51]/20"
+              onClick={() =>
+                navigate(
+                  activeBooking.advance?.required && !activeBooking.advance?.collected
+                    ? `/farmer/booking-detail/${activeBooking._id}?action=pay-advance`
+                    : `/farmer/booking-detail/${activeBooking._id}`
+                )
+              }
+              className={`rounded-3xl p-4 cursor-pointer shadow-lg ${
+                activeBooking.advance?.required && !activeBooking.advance?.collected
+                  ? "bg-amber-500 shadow-amber-500/25"
+                  : "bg-[#E76F51] shadow-[#E76F51]/20"
+              }`}
             >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
@@ -269,21 +283,34 @@ export default function FarmerHome() {
                     <MdCalendarToday size={18} className="text-white" />
                   </div>
                   <div>
-                    <div className="flex items-center gap-2 mb-0.5">
-                      <p className="text-white/70 text-xs font-medium">
-                        {lang === "en" ? "Upcoming Booking" : "येणारी बुकिंग"}
+                    <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                      <p className="text-white/90 text-xs font-bold">
+                        {activeBooking.advance?.required && !activeBooking.advance?.collected
+                          ? (lang === "en"
+                              ? `Action Required: Pay ${formatPrice(activeBooking.advance.amount)} Advance`
+                              : `कृती आवश्यक: ${formatPrice(activeBooking.advance.amount)} आगाऊ द्या`)
+                          : (lang === "en" ? "Upcoming Booking" : "येणारी बुकिंग")}
                       </p>
                       <span className="px-2 py-0.5 rounded-full bg-white/20 text-white text-[10px] font-bold">
-                        CONFIRMED
+                        {activeBooking.advance?.required && !activeBooking.advance?.collected
+                          ? "AWAITING ADVANCE"
+                          : "CONFIRMED"}
                       </span>
                     </div>
                     <p className="text-white font-black text-sm">
                       {activeBooking.equipment?.type?.replace(/_/g, " ")} —{" "}
                       {formatBookingDate(activeBooking.serviceDate)}
                     </p>
+                    {activeBooking.advance?.required && !activeBooking.advance?.collected && (
+                      <p className="text-white/85 text-[11px] mt-0.5">
+                        {lang === "en"
+                          ? "Owner accepted! Tap to pay advance and confirm service."
+                          : "मालकाने स्वीकारले! सेवा निश्चित करण्यासाठी आगाऊ रक्कम भरा."}
+                      </p>
+                    )}
                   </div>
                 </div>
-                <MdArrowForward size={20} className="text-white/70" />
+                <MdArrowForward size={20} className="text-white/80 shrink-0" />
               </div>
             </motion.div>
           )}

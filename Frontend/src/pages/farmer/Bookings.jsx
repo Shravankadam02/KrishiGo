@@ -141,9 +141,15 @@ export default function FarmerBookings() {
         {/* Bookings list */}
         {!loading && bookings.length > 0 && (
           <div className='flex flex-col gap-3'>
-            {bookings.map((booking, i) => {
-              const status = statusConfig[booking.status] || statusConfig.pending
-              return (
+                    {bookings.map((booking, i) => {
+                      const awaitingAdvance =
+                        booking.status === 'confirmed' &&
+                        booking.advance?.required &&
+                        !booking.advance?.collected
+                      const status = awaitingAdvance
+                        ? { label: 'Advance Required', mr: 'आगाऊ आवश्यक', color: 'bg-amber-100 text-amber-800' }
+                        : (statusConfig[booking.status] || statusConfig.pending)
+                      return (
                 <motion.div
                   key={booking._id}
                   initial={{ opacity: 0, y: 10 }}
@@ -203,6 +209,25 @@ export default function FarmerBookings() {
                       </div>
                     </div>
                   </div>
+
+                  {/* Advance payment alert */}
+                  {booking.status === 'confirmed' &&
+                    booking.advance?.required &&
+                    !booking.advance?.collected && (
+                      <div className='mt-3 bg-amber-50 border border-amber-200 rounded-2xl px-3 py-2 flex items-center justify-between gap-2'>
+                        <p className='text-[11px] font-bold text-amber-800'>
+                          {lang === 'en'
+                            ? `Owner accepted! Pay ${formatPrice(booking.advance.amount)} advance to confirm.`
+                            : `मालकाने स्वीकारले! निश्चित करण्यासाठी ${formatPrice(booking.advance.amount)} आगाऊ द्या.`}
+                        </p>
+                        <button
+                          onClick={() => navigate(`/farmer/booking-detail/${booking._id}?action=pay-advance`)}
+                          className='px-3 py-1 bg-[#E76F51] text-white text-[11px] font-bold rounded-xl shrink-0'
+                        >
+                          {lang === 'en' ? 'Pay Advance' : 'आगाऊ द्या'}
+                        </button>
+                      </div>
+                    )}
 
                   {/* Actions */}
                   <div className='flex gap-2 mt-3 pt-3 border-t border-neutral-100'>

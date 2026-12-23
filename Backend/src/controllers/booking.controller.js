@@ -268,13 +268,25 @@ export const acceptBooking = async (req, res) => {
 
     const farmer = await User.findById(booking.farmer)
     if (farmer?.phone) {
-      await sendTransactionalSMS(farmer.phone, 'booking_accepted', {
-        equipment: booking.equipment?.type || 'Equipment',
-        date: booking.serviceDate.toDateString()
-      })
+      await sendTransactionalSMS(
+        farmer.phone,
+        booking.advance?.required ? 'booking_accepted_advance_required' : 'booking_accepted',
+        {
+          equipment: booking.equipment?.type || 'Equipment',
+          date: booking.serviceDate.toDateString(),
+          ...(booking.advance?.required ? { advanceAmount: booking.advance.amount } : {})
+        }
+      )
     }
 
-    res.json({ success: true, message: 'Booking confirmed' })
+    res.json({
+      success: true,
+      message: booking.advance?.required
+        ? `Request accepted. Farmer notified to pay ₹${booking.advance.amount} advance to confirm booking.`
+        : 'Booking confirmed',
+      advanceRequired: Boolean(booking.advance?.required),
+      advanceAmount: booking.advance?.amount || 0
+    })
   } catch (error) {
     res.status(500).json({ success: false, message: error.message })
   }
@@ -429,6 +441,13 @@ export const completeBooking = async (req, res) => {
       return res.status(404).json({
         success: false,
         message: 'Booking not found or not in confirmed state'
+      })
+    }
+
+    if (booking.advance?.required && !booking.advance?.collected && booking.paymentStatus !== 'collected') {
+      return res.status(400).json({
+        success: false,
+        message: `Advance payment of ₹${booking.advance.amount} is required from the farmer before service can be completed`
       })
     }
 

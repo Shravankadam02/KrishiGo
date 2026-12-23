@@ -72,7 +72,14 @@ export default function BookingDetail() {
   const [loading, setLoading] = useState(true);
   const [cancelling, setCancelling] = useState(false);
   const [paying, setPaying] = useState(false);
-  const [feedback, setFeedback] = useState(null);
+  const [feedback, setFeedback] = useState(
+    searchParams.get("paymentPending") === "1"
+      ? {
+          type: "error",
+          text: "Your booking is saved! Complete the online payment below to mark it paid.",
+        }
+      : null
+  );
 
   // Modals
   const [showCancelModal, setShowCancelModal] = useState(false);
@@ -158,6 +165,12 @@ export default function BookingDetail() {
         theme: { color: "#2D6A4F" },
       };
       const rzp = new window.Razorpay(options);
+      rzp.on("payment.failed", (resp) => {
+        setFeedback({
+          type: "error",
+          text: resp?.error?.description || "Payment failed. Please try again.",
+        });
+      });
       rzp.open();
     } catch (err) {
       setFeedback({ type: "error", text: err.response?.data?.message || "Payment initialization failed" });
@@ -245,11 +258,28 @@ export default function BookingDetail() {
       </FarmerLayout>
     );
 
-  const status = statusConfig[booking.status] || statusConfig.pending;
+  const awaitingAdvance =
+    booking.status === "confirmed" &&
+    booking.advance?.required &&
+    !booking.advance?.collected;
+  const status = awaitingAdvance
+    ? {
+        label: "Awaiting Advance",
+        mr: "आगाऊ रक्कम आवश्यक",
+        color: "bg-amber-100 text-amber-800",
+      }
+    : (statusConfig[booking.status] || statusConfig.pending);
   const canRate =
     (booking.status === "completed" || booking.status === "cancelled_owner") &&
     !booking.farmerRating?.submittedAt;
   const canDispute = ["confirmed", "in_progress", "completed"].includes(booking.status);
+
+  const advanceReasonText = {
+    high_value: "High-value booking (> ₹5,000)",
+    cancellation_pattern: "Recent monthly cancellations",
+    low_rating: "Trust verification safeguard",
+    peak_season: "Peak season commitment",
+  }[booking.advance?.reason] || "Booking commitment advance";
 
   return (
     <FarmerLayout>
@@ -403,7 +433,9 @@ export default function BookingDetail() {
             className={`rounded-3xl p-4 ${
               booking.advance.collected
                 ? "bg-green-50 border border-green-200"
-                : "bg-amber-50 border border-amber-200"
+                : awaitingAdvance
+                  ? "bg-amber-50 border-2 border-amber-300 shadow-sm"
+                  : "bg-amber-50 border border-amber-200"
             }`}
           >
             <div className="flex items-center justify-between gap-3">
@@ -416,35 +448,41 @@ export default function BookingDetail() {
                   )}
                   <p
                     className={`font-black text-sm ${
-                      booking.advance.collected ? "text-green-700" : "text-amber-700"
+                      booking.advance.collected ? "text-green-700" : "text-amber-800"
                     }`}
                   >
                     {booking.advance.collected
                       ? lang === "en"
-                        ? "Advance Paid"
-                        : "आगाऊ दिले"
-                      : lang === "en"
-                        ? "Advance Required"
-                        : "आगाऊ रक्कम आवश्यक"}
+                        ? "Advance Paid — Booking Confirmed"
+                        : "आगाऊ दिले — बुकिंग निश्चित"
+                      : awaitingAdvance
+                        ? lang === "en"
+                          ? "Owner Accepted! Advance Required to Confirm"
+                          : "मालकाने स्वीकारले! निश्चितीसाठी आगाऊ आवश्यक"
+                        : lang === "en"
+                          ? "Advance Will Be Required After Approval"
+                          : "मंजुरीनंतर आगाऊ रक्कम आवश्यक असेल"}
                   </p>
                 </div>
                 <p
                   className={`text-xs ${
-                    booking.advance.collected ? "text-green-600" : "text-amber-600"
+                    booking.advance.collected ? "text-green-600" : "text-amber-700"
                   }`}
                 >
-                  {formatPrice(booking.advance.amount)}
-                  {!booking.advance.collected && " · Pay advance to unlock owner contact"}
+                  {formatPrice(booking.advance.amount)} · {advanceReasonText}
+                  {!booking.advance.collected &&
+                    awaitingAdvance &&
+                    " · Pay advance now so the owner can begin service and unlock phone contact."}
                 </p>
               </div>
               {!booking.advance.collected &&
-                ["pending", "confirmed"].includes(booking.status) && (
+                booking.status === "confirmed" && (
                   <button
                     onClick={() => handleRazorpayPayment("advance")}
                     disabled={paying}
-                    className="px-4 py-2 bg-[#E76F51] text-white text-xs font-bold rounded-xl shrink-0 disabled:opacity-60"
+                    className="px-4 py-2.5 bg-[#E76F51] text-white text-xs font-black rounded-xl shrink-0 disabled:opacity-60 shadow-sm"
                   >
-                    {paying ? "..." : "Pay Advance"}
+                    {paying ? "Opening..." : `Pay ${formatPrice(booking.advance.amount)}`}
                   </button>
                 )}
             </div>
@@ -464,7 +502,7 @@ export default function BookingDetail() {
                 done: true,
               },
               {
-                label: lang === "en" ? "Owner Confirmation" : "मालकाची पुष्टी",
+                label: lang === "en" ? "Owner Accepted Request" : "मालकाने विनंती स्वीकारली",
                 date:
                   booking.status === "pending"
                     ? booking.ownerResponseDeadline
@@ -474,6 +512,18 @@ export default function BookingDetail() {
                 ),
                 pending: booking.status === "pending",
               },
+              ...(booking.advance?.required
+                ? [
+                    {
+                      label:
+                        lang === "en"
+                          ? `Advance Payment (${formatPrice(booking.advance.amount)})`
+                          : `आगाऊ देयक (${formatPrice(booking.advance.amount)})`,
+                      done: Boolean(booking.advance.collected),
+                      pending: awaitingAdvance,
+                    },
+                  ]
+                : []),
               {
                 label: lang === "en" ? "Service Completed" : "सेवा पूर्ण झाली",
                 date: booking.completedAt,
@@ -520,9 +570,9 @@ export default function BookingDetail() {
           </div>
         </div>
 
-        {/* Pay Now button — online payment after service completed */}
+        {/* Pay Now button — online payment for pending, confirmed, or in_progress bookings */}
         {booking.paymentMethod === "online" &&
-          booking.status === "in_progress" &&
+          ["pending", "confirmed", "in_progress"].includes(booking.status) &&
           booking.paymentStatus !== "collected" && (
             <motion.button
               whileTap={{ scale: 0.97 }}
@@ -535,14 +585,37 @@ export default function BookingDetail() {
               className="w-full flex items-center justify-center gap-2 py-4 bg-[#E76F51] text-white font-black rounded-2xl text-base shadow-lg disabled:opacity-60"
             >
               <MdPayment size={20} />
-              {lang === "en" ? "Pay Now" : "आता द्या"} —{" "}
-              {formatPrice(
-                booking.advance?.collected
-                  ? booking.totalPrice - booking.advance.amount
-                  : booking.totalPrice,
-              )}
+              {paying
+                ? "Opening Razorpay..."
+                : `${lang === "en" ? "Pay Online Now" : "आता ऑनलाइन द्या"} — ${formatPrice(
+                    booking.advance?.collected
+                      ? booking.totalPrice - booking.advance.amount
+                      : booking.totalPrice,
+                  )}`}
             </motion.button>
           )}
+
+        {/* Payment Receipt summary */}
+        {booking.paymentStatus === "collected" && (
+          <div className="bg-green-50 border border-green-200 rounded-3xl p-4 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <MdCheckCircle size={20} className="text-green-600 shrink-0" />
+              <div>
+                <p className="font-black text-green-800 text-sm">
+                  {lang === "en" ? "Payment Completed" : "देयक पूर्ण झाले"}
+                </p>
+                {booking.payment?.razorpayPaymentId && (
+                  <p className="text-[11px] text-green-700 font-mono">
+                    ID: {booking.payment.razorpayPaymentId}
+                  </p>
+                )}
+              </div>
+            </div>
+            <span className="font-black text-green-700 text-sm">
+              {formatPrice(booking.totalPrice)}
+            </span>
+          </div>
+        )}
 
         {/* Submitted Rating summary */}
         {booking.farmerRating?.submittedAt && (

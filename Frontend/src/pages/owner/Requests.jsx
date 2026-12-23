@@ -277,6 +277,29 @@ export default function OwnerRequests() {
                   </div>
                 </div>
 
+                {/* Advance Status */}
+                {booking.advance?.required && (
+                  <div
+                    className={`mb-3 px-3 py-2 rounded-xl border text-xs font-semibold ${
+                      booking.advance.collected
+                        ? 'bg-green-50 border-green-200 text-green-700'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                    }`}
+                  >
+                    {booking.advance.collected
+                      ? (lang === 'en'
+                          ? `Advance Paid (${formatPrice(booking.advance.amount)}) ✓ — Ready for service`
+                          : `आगाऊ रक्कम मिळाली (${formatPrice(booking.advance.amount)}) ✓`)
+                      : booking.status === 'pending'
+                        ? (lang === 'en'
+                            ? `Advance of ${formatPrice(booking.advance.amount)} will be requested from farmer after you accept`
+                            : `स्वीकारल्यानंतर शेतकऱ्याकडून ${formatPrice(booking.advance.amount)} आगाऊ रक्कम मागवली जाईल`)
+                        : (lang === 'en'
+                            ? `Awaiting ${formatPrice(booking.advance.amount)} advance payment from farmer before starting service`
+                            : `सेवा सुरू करण्यापूर्वी शेतकऱ्याकडून ${formatPrice(booking.advance.amount)} आगाऊ रकमेची प्रतीक्षा`)}
+                  </div>
+                )}
+
                 {/* Actions */}
                 <div className='flex flex-wrap gap-2'>
                   {booking.status === 'pending' && (
@@ -308,23 +331,37 @@ export default function OwnerRequests() {
                     </>
                   )}
 
-                  {booking.status === 'confirmed' && (
-                    <motion.button
-                      whileTap={{ scale: 0.97 }}
-                      onClick={() => handleComplete(booking._id)}
-                      disabled={actionLoading === booking._id + '_complete'}
-                      className='flex-1 flex items-center justify-center gap-1.5 py-2.5 bg-[#2D6A4F] text-white rounded-2xl text-xs font-bold disabled:opacity-60'
-                    >
-                      {actionLoading === booking._id + '_complete' ? (
-                        <span className='w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin' />
-                      ) : (
-                        <>
-                          <MdCheck size={16} />
-                          {lang === 'en' ? 'Mark Complete' : 'पूर्ण म्हणून चिन्हांकित करा'}
-                        </>
-                      )}
-                    </motion.button>
-                  )}
+                  {booking.status === 'confirmed' && (() => {
+                    const waitingAdvance =
+                      booking.advance?.required &&
+                      !booking.advance?.collected &&
+                      booking.paymentStatus !== 'collected'
+                    return (
+                      <motion.button
+                        whileTap={{ scale: 0.97 }}
+                        onClick={() => handleComplete(booking._id)}
+                        disabled={waitingAdvance || actionLoading === booking._id + '_complete'}
+                        className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-2xl text-xs font-bold disabled:opacity-60 ${
+                          waitingAdvance
+                            ? 'bg-amber-100 text-amber-800 cursor-not-allowed'
+                            : 'bg-[#2D6A4F] text-white'
+                        }`}
+                      >
+                        {actionLoading === booking._id + '_complete' ? (
+                          <span className='w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin' />
+                        ) : waitingAdvance ? (
+                          lang === 'en'
+                            ? `Awaiting Advance (${formatPrice(booking.advance.amount)})`
+                            : `आगाऊ प्रतीक्षेत (${formatPrice(booking.advance.amount)})`
+                        ) : (
+                          <>
+                            <MdCheck size={16} />
+                            {lang === 'en' ? 'Mark Complete' : 'पूर्ण म्हणून चिन्हांकित करा'}
+                          </>
+                        )}
+                      </motion.button>
+                    )
+                  })()}
 
                   {booking.status === 'in_progress' && booking.paymentStatus !== 'collected' && (
                     <motion.button

@@ -53,7 +53,15 @@ export const createOrder = async (req, res) => {
       amount = booking.totalPrice - booking.advance.amount
 
     } else if (paymentType === 'full') {
-      amount = booking.totalPrice
+      if (booking.paymentStatus === 'collected') {
+        return res.status(400).json({
+          success: false,
+          message: 'Booking is already paid'
+        })
+      }
+      amount = booking.advance?.collected
+        ? booking.totalPrice - booking.advance.amount
+        : booking.totalPrice
 
     } else {
       return res.status(400).json({
@@ -62,10 +70,17 @@ export const createOrder = async (req, res) => {
       })
     }
 
+    if (!amount || amount <= 0) {
+      return res.status(400).json({
+        success: false,
+        message: 'Payable amount must be greater than 0'
+      })
+    }
+
     const order = await razorpay.orders.create({
       amount: Math.round(amount * 100),
       currency: 'INR',
-      receipt: `booking_${bookingId}_${paymentType}`,
+      receipt: `rcpt_${bookingId.toString().slice(-12)}_${paymentType}`,
       notes: {
         bookingId: bookingId.toString(),
         paymentType,
@@ -96,7 +111,8 @@ export const createOrder = async (req, res) => {
       }
     })
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message })
+    const msg = error?.error?.description || error.message || 'Failed to create payment order'
+    res.status(500).json({ success: false, message: msg })
   }
 }
 
@@ -158,7 +174,12 @@ export const verifyPayment = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Payment order ID mismatch' })
     }
     
-    let expectedAmount = paymentType === 'advance' ? booking.advance.amount : (paymentType === 'full' ? booking.totalPrice : booking.totalPrice - booking.advance.amount)
+    let expectedAmount =
+      paymentType === 'advance'
+        ? booking.advance.amount
+        : paymentType === 'remaining' || (paymentType === 'full' && booking.advance?.collected)
+          ? booking.totalPrice - booking.advance.amount
+          : booking.totalPrice
     if (paymentDetails.amount !== Math.round(expectedAmount * 100)) {
       return res.status(400).json({ success: false, message: 'Payment amount mismatch' })
     }
@@ -173,10 +194,12 @@ export const verifyPayment = async (req, res) => {
       })
       
       const owner = await User.findById(booking.owner)
-      await sendTransactionalSMS(owner.phone, 'advance_paid', {
-        amount: expectedAmount,
-        bookingId: booking._id.toString()
-      })
+      if (owner?.phone) {
+        await sendTransactionalSMS(owner.phone, 'advance_paid', {
+          amount: expectedAmount,
+          bookingId: booking._id.toString()
+        })
+      }
       
       return res.json({ success: true, message: 'Advance payment verified successfully' })
     }
@@ -185,15 +208,20 @@ export const verifyPayment = async (req, res) => {
       if (booking.paymentStatus === 'collected') {
         return res.json({ success: true, message: 'Payment already verified' })
       }
-      await Booking.findByIdAndUpdate(bookingId, {
+      const updateFields = {
         paymentStatus: 'collected',
         paymentConfirmedAt: new Date(),
         'payment.razorpayPaymentId': razorpay_payment_id
-      })
+      }
+      if (booking.advance?.required && !booking.advance?.collected) {
+        updateFields['advance.collected'] = true
+      }
+      await Booking.findByIdAndUpdate(bookingId, updateFields)
       return res.json({ success: true, message: 'Payment verified successfully.' })
     }
   } catch (error) {
-    res.status(500).json({ success: false, message: error.message })
+    const msg = error?.error?.description || error.message || 'Payment verification failed'
+    res.status(500).json({ success: false, message: msg })
   }
 }
 
